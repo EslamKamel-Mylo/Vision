@@ -16,9 +16,9 @@ A ready-to-copy version of the file is in [mylo-workspace/CaptureNationalID.kt](
 | Screen today | SDK |
 |---|---|
 | input `state.type` (front / back / completed) | `side = NationalIdSide.FRONT/BACK`, `active = type !is CaptureNationalIDCompleted && !isCaptureImages` |
-| input `state.showDetectionOverlay`, `isPortrait` | `showDetectionOverlay`, `isPortrait` (iOS uses it; Android follows the display) |
+| input `state.showDetectionOverlay`, `isPortrait` | `showDetectionOverlay`, `isPortrait` (only a fallback: both platforms follow the real screen orientation) |
 | `detectionOverlayPainter` + `detectionOverlayTint` (bounding box) | AR highlight on the card's **real corners** (system green / amber / red) |
-| — | optional hint capsule: `showHints = true`, localise with `hint = { status -> ScanHint(...) }` (off by default: the screen shows its own title there) |
+| — | hint pill (e.g. "This is the back of your ID"): `showHints = true`, `hintsPadding = PaddingValues(top = <header height + 12>.dp)` to sit below the screen's header, localise with `hint = { status -> ScanHint(...) }` |
 | `onDocumentDetected(Boolean)` | `onDocumentDetected(Boolean)` |
 | shutter → `StartCapture` → `controller.capturePhoto` | shutter → `controller.capture()` → `onCaptureStarted` (play sound, send `StartCapture`) |
 | `CameraResult.Success(previewImage)` → `CaptureFrontID/CaptureBackID(imagePreview)` | `onCaptured(capture)` → same events with `capture.image` (`ImageBitmap`), **cropped + perspective-corrected** |
@@ -39,6 +39,9 @@ Behaviour:
   `single { EgyptianIdScanner.create() }`.
 - `capture.bytes` is the same image already encoded within 250 KB (`options.output`); the ViewModel's
   `toJpegBase64(MAX_IMAGE_SIZE_KB)` keeps working on `capture.image` as before.
+- **Portrait and landscape (tablets):** analysis, overlay and the captured still follow the screen
+  orientation live on both platforms — Android tracks the display rotation (including 180° flips that do
+  not recreate the Activity); iOS reads the window scene's interface orientation (all four on iPad).
 - Android needs the CAMERA permission granted before the screen shows (the app already does this);
   iOS asks on first use.
 

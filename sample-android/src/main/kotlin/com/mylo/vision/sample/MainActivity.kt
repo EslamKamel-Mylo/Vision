@@ -12,6 +12,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.saveable.rememberSaveable
+import android.content.pm.ActivityInfo
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -103,6 +105,9 @@ class MainActivity : ComponentActivity() {
 }
 
 private val SIDES = listOf<DocumentSide?>(null, DocumentSide.FRONT, DocumentSide.BACK)
+private const val MODE_ID = 0
+private const val MODE_NID_CHECK = 1
+private const val MODE_CONTRACT = 2
 
 @Composable
 private fun App(scannerFactory: () -> EgyptianIdScanner) {
@@ -117,8 +122,15 @@ private fun App(scannerFactory: () -> EgyptianIdScanner) {
     var simulatedPhoto by remember { mutableStateOf<ByteArray?>(null) }
     var side by remember { mutableIntStateOf(0) }
     var showCorners by remember { mutableStateOf(false) }
-    // Which scanner is shown. Each has its own screens; only this switch is shared.
-    var contractMode by remember { mutableStateOf(false) }
+    // Which scanner is shown (0 ID card, 1 NID check drop-in, 2 contract). Saved: NID check rotates the Activity.
+    var mode by rememberSaveable { mutableIntStateOf(0) }
+    val contractMode = mode == MODE_CONTRACT
+    // Only the NID check bench (tablet use in mylo-workspace) follows the device orientation.
+    val activity = context as? android.app.Activity
+    LaunchedEffect(mode) {
+        activity?.requestedOrientation =
+            if (mode == MODE_NID_CHECK) ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
     var contractBusy by remember { mutableStateOf(false) }
 
     fun deliver(r: ScanResult) {
@@ -132,6 +144,7 @@ private fun App(scannerFactory: () -> EgyptianIdScanner) {
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when {
+            mode == MODE_NID_CHECK -> NidCheckScreen(granted, onRequestPermission = { launcher.launch(Manifest.permission.CAMERA) })
             contractMode -> ContractScannerScreen(
                 granted = granted,
                 onRequestPermission = { launcher.launch(Manifest.permission.CAMERA) },
@@ -154,7 +167,7 @@ private fun App(scannerFactory: () -> EgyptianIdScanner) {
         }
         // Camera-app style mode switch (hidden while a result or the contract camera/review flow is on screen).
         if (outcome == null && simulatedPhoto == null && !contractBusy) {
-            ModeTabs(contractMode, onChange = { contractMode = it }, Modifier.align(Alignment.BottomCenter))
+            ModeTabs(mode, onChange = { mode = it }, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -251,12 +264,12 @@ private fun SimulatedScanScreen(
 
 /** Camera-app style mode switch: text tabs, the selected one in yellow. */
 @Composable
-private fun ModeTabs(contract: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier) {
+private fun ModeTabs(mode: Int, onChange: (Int) -> Unit, modifier: Modifier) {
     Row(modifier.navigationBarsPadding().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-        listOf(false to "ID CARD", true to "CONTRACT").forEach { (value, label) ->
+        listOf(MODE_ID to "ID CARD", MODE_NID_CHECK to "NID CHECK", MODE_CONTRACT to "CONTRACT").forEach { (value, label) ->
             Text(
                 label,
-                color = if (contract == value) Color(0xFFFFD60A) else Color.White.copy(alpha = 0.85f),
+                color = if (mode == value) Color(0xFFFFD60A) else Color.White.copy(alpha = 0.85f),
                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(value) }

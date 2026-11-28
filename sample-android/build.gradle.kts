@@ -39,6 +39,7 @@ kotlin { jvmToolchain(17) }
 
 dependencies {
     implementation(project(":vision-ui"))
+    implementation(project(":vision-nid-capture"))
     implementation(project(":vision-a4-ui"))
     implementation(project(":vision-opencv"))
     implementation(libs.androidx.activity.compose)

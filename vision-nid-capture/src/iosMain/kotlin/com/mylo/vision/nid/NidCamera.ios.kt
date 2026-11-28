@@ -65,8 +65,17 @@ import platform.CoreVideo.kCVPixelBufferPixelFormatTypeKey
 import platform.CoreVideo.kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
 import platform.Foundation.NSError
 import platform.Foundation.NSNumber
-import platform.UIKit.UIApplication
 import platform.UIKit.UIInterfaceOrientationLandscapeLeft
+import platform.AVFoundation.AVCaptureVideoOrientationPortraitUpsideDown
+import platform.UIKit.UIInterfaceOrientationLandscapeRight
+import platform.UIKit.UIInterfaceOrientationPortrait
+import platform.UIKit.UIInterfaceOrientationPortraitUpsideDown
+import platform.UIKit.UIInterfaceOrientationUnknown
+import platform.UIKit.UIDevice
+import platform.UIKit.UIDeviceOrientationDidChangeNotification
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
+import platform.darwin.NSObjectProtocol
 import platform.UIKit.UIView
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
@@ -123,15 +132,20 @@ internal class NidIosCamera(
         }
     }
 
-    /** Back camera mapping: portrait 90°, landscape with the home side right 0°, left 180°. */
-    @Suppress("DEPRECATION")
-    fun updateOrientation(isPortrait: Boolean) {
-        if (isPortrait) {
-            frameRotation = 90; videoOrientation = AVCaptureVideoOrientationPortrait
-        } else if (UIApplication.sharedApplication.statusBarOrientation == UIInterfaceOrientationLandscapeLeft) {
-            frameRotation = 180; videoOrientation = AVCaptureVideoOrientationLandscapeLeft
-        } else {
-            frameRotation = 0; videoOrientation = AVCaptureVideoOrientationLandscapeRight
+    /**
+     * Follows the UI orientation (all four on iPad). Back camera: portrait 90°, upside-down 270°,
+     * landscape with the home side right 0°, left 180°; preview and still use the matching orientation.
+     * [interfaceOrientation] comes from the window scene; [isPortraitFallback] is used before the view
+     * is in a window.
+     */
+    fun updateOrientation(interfaceOrientation: Long?, isPortraitFallback: Boolean) {
+        val o = interfaceOrientation?.takeIf { it != UIInterfaceOrientationUnknown }
+            ?: if (isPortraitFallback) UIInterfaceOrientationPortrait else UIInterfaceOrientationLandscapeRight
+        when (o) {
+            UIInterfaceOrientationPortraitUpsideDown -> { frameRotation = 270; videoOrientation = AVCaptureVideoOrientationPortraitUpsideDown }
+            UIInterfaceOrientationLandscapeLeft -> { frameRotation = 180; videoOrientation = AVCaptureVideoOrientationLandscapeLeft }
+            UIInterfaceOrientationLandscapeRight -> { frameRotation = 0; videoOrientation = AVCaptureVideoOrientationLandscapeRight }
+            else -> { frameRotation = 90; videoOrientation = AVCaptureVideoOrientationPortrait }
         }
         previewLayer.connection?.let { if (it.isVideoOrientationSupported()) it.videoOrientation = videoOrientation }
     }
@@ -245,21 +259,55 @@ internal actual fun NidCameraPreview(
     val camera = remember(controller) {
         NidIosCamera(controller) { e -> dispatch_async(dispatch_get_main_queue()) { errorCb.value(e) } }
     }
-    SideEffect { camera.updateOrientation(isPortrait) }
+    val portraitFallback = rememberUpdatedState(isPortrait)
+    val host = remember(camera) {
+        NidPreviewHostView(camera.previewLayer) { o -> camera.updateOrientation(o, portraitFallback.value) }
+    }
+    SideEffect { host.window?.windowScene?.interfaceOrientation.let { camera.updateOrientation(it, isPortrait) } }
     DisposableEffect(camera) {
         camera.start()
-        onDispose { camera.stop() }
+        onDispose {
+            host.dispose()
+            camera.stop()
+        }
     }
-    UIKitView(factory = { NidPreviewHostView(camera.previewLayer) }, modifier = modifier)
+    UIKitView(factory = { host }, modifier = modifier)
 }
 
 @OptIn(ExperimentalForeignApi::class)
-private class NidPreviewHostView(private val preview: AVCaptureVideoPreviewLayer) : UIView(frame = CGRectZero.readValue()) {
-    init { layer.addSublayer(preview) }
+private class NidPreviewHostView(
+    private val preview: AVCaptureVideoPreviewLayer,
+    private val onOrientation: (Long?) -> Unit,
+) : UIView(frame = CGRectZero.readValue()) {
+    private var observer: NSObjectProtocol? = null
+
+    init {
+        layer.addSublayer(preview)
+        // A 180° turn (landscape left ↔ right, upside-down) keeps the bounds, so layout alone misses it.
+        UIDevice.currentDevice.beginGeneratingDeviceOrientationNotifications()
+        observer = NSNotificationCenter.defaultCenter.addObserverForName(UIDeviceOrientationDidChangeNotification, null, NSOperationQueue.mainQueue) { _ ->
+            // The interface rotates right after the device notification: read it on the next run loop turn.
+            dispatch_async(dispatch_get_main_queue()) { report() }
+        }
+    }
+
+    private fun report() = onOrientation(window?.windowScene?.interfaceOrientation)
 
     override fun layoutSubviews() {
         super.layoutSubviews()
         preview.frame = bounds
+        report()
+    }
+
+    override fun didMoveToWindow() {
+        super.didMoveToWindow()
+        if (window != null) report()
+    }
+
+    fun dispose() {
+        observer?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
+        observer = null
+        UIDevice.currentDevice.endGeneratingDeviceOrientationNotifications()
     }
 }
 

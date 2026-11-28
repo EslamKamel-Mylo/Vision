@@ -9,13 +9,16 @@ package com.nationalidcheck.presentation.nidcheck.type
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.dp
 import com.core.camera.sound.AppSound
 import com.core.camera.sound.rememberCameraSound
+import com.mylo.designSystem
 import com.mylo.vision.nid.NationalIdCameraView
 import com.mylo.vision.nid.NationalIdSide
 import com.mylo.vision.nid.rememberNationalIdCaptureController
@@ -64,6 +67,9 @@ fun CaptureNationalID(state: NIDCheckState, isPortrait: Boolean, onEvent: (NIDCh
                 // Pause detection while the "complete" card is shown or a capture is being handled.
                 active = state.type !is NIDCheckType.CaptureNationalIDCompleted && !state.isCaptureImages,
                 showDetectionOverlay = state.showDetectionOverlay,
+                // SDK hint pill ("This is the back of your ID"...), below NationalIdPlaceHolder's header.
+                showHints = true,
+                hintsPadding = PaddingValues(top = (designSystem.space.xlarge * 2 + 39 + 12).dp),
                 isPortrait = isPortrait,
                 onCaptureStarted = {
                     cameraSound.play(AppSound.CAMERA_SHUTTER)

@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Size
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -42,6 +45,10 @@ import kotlin.coroutines.resumeWithException
  * buffer on a single background thread) + ImageCapture (≈ 5 MP, minimize latency, written to memory
  * with EXIF orientation, never to disk). All 4:3 so the live outline matches the preview.
  * Bound to [lifecycleOwner]: pauses in the background and resumes automatically.
+ *
+ * Portrait and landscape (phones and tablets): the analysis and capture use cases follow the display
+ * rotation live, including 180° flips (landscape ↔ reverse landscape) that do not recreate the Activity,
+ * so the AR outline and the cropped still are always upright.
  */
 internal class NidAndroidCamera(
     private val context: Context,
@@ -53,6 +60,15 @@ internal class NidAndroidCamera(
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "nid-capture-analysis") }
     private var provider: ProcessCameraProvider? = null
     private var imageCapture: ImageCapture? = null
+    private var imageAnalysis: ImageAnalysis? = null
+    private val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (previewView.display?.displayId == displayId) applyRotation()
+        }
+    }
     private var camera: Camera? = null
     private var lumaBuffer = ByteArray(0)
     @Volatile private var stopped = false
@@ -62,6 +78,7 @@ internal class NidAndroidCamera(
             onError("Camera permission not granted")
             return
         }
+        displayManager.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             if (stopped) return@addListener
@@ -101,7 +118,9 @@ internal class NidAndroidCamera(
         cameraProvider.unbindAll()
         val cam = cameraProvider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis, capture)
         imageCapture = capture
+        imageAnalysis = analysis
         camera = cam
+        applyRotation()
         controller.onCameraReady(this, torchAvailable = cam.cameraInfo.hasFlashUnit())
     }
 
@@ -125,8 +144,7 @@ internal class NidAndroidCamera(
 
     override suspend fun takePhoto(): ByteArray {
         val capture = imageCapture ?: error("Camera is not ready")
-        // Match the still to the current display rotation (the device may have rotated since binding).
-        previewView.display?.let { capture.targetRotation = it.rotation }
+        applyRotation()
         return suspendCancellableCoroutine { cont ->
             val out = ByteArrayOutputStream(2 * 1024 * 1024)
             capture.takePicture(
@@ -145,6 +163,13 @@ internal class NidAndroidCamera(
         }
     }
 
+    /** Points analysis + capture at the current display rotation (frames then arrive with matching rotationDegrees). */
+    private fun applyRotation() {
+        val rotation = previewView.display?.rotation ?: return
+        imageAnalysis?.targetRotation = rotation
+        imageCapture?.targetRotation = rotation
+    }
+
     override fun setTorch(on: Boolean) {
         val cam = camera ?: return
         if (cam.cameraInfo.hasFlashUnit()) cam.cameraControl.enableTorch(on)
@@ -152,6 +177,7 @@ internal class NidAndroidCamera(
 
     fun stop() {
         stopped = true
+        displayManager.unregisterDisplayListener(displayListener)
         controller.onCameraStopped()
         provider?.unbindAll()
         analysisExecutor.shutdown()
