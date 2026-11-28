@@ -1,0 +1,186 @@
+# Using the Vision SDK in mylo-workspace
+
+This guide maps mylo-workspace's document captures to the SDK. The SDK side is ready; **nothing in
+mylo-workspace has been changed**. Everything below is what the app would do to adopt it.
+
+## NID check screen: `vision-nid-capture` (drop-in)
+
+`nationalidcheck/.../type/CaptureNationalID.kt` can use the SDK with **no change to its signature, events,
+state or ViewModel**. The module `vision-nid-capture` replaces exactly the screen's `CameraView` +
+`controller.capturePhoto` pair; the app keeps its own chrome (`NationalIdPlaceHolder`, title, close,
+shutter button, flip animation, `CompletedNationalIdPlaceHolder`, shutter sound, test override).
+A ready-to-copy version of the file is in [mylo-workspace/CaptureNationalID.kt](mylo-workspace/CaptureNationalID.kt).
+
+| Screen today | SDK |
+|---|---|
+| input `state.type` (front / back / completed) | `side = NationalIdSide.FRONT/BACK`, `active = type !is CaptureNationalIDCompleted && !isCaptureImages` |
+| input `state.showDetectionOverlay`, `isPortrait` | `showDetectionOverlay`, `isPortrait` (iOS uses it; Android follows the display) |
+| `detectionOverlayPainter` + `detectionOverlayTint` (bounding box) | outline on the card's **real corners**, `detectedColor = designSystem.status.successDefault` |
+| `onDocumentDetected(Boolean)` | `onDocumentDetected(Boolean)` |
+| shutter → `StartCapture` → `controller.capturePhoto` | shutter → `controller.capture()` → `onCaptureStarted` (play sound, send `StartCapture`) |
+| `CameraResult.Success(previewImage)` → `CaptureFrontID/CaptureBackID(imagePreview)` | `onCaptured(capture)` → same events with `capture.image` (`ImageBitmap`), **cropped + perspective-corrected** |
+| `CameraResult.Error` → `printStackTrace()` | `onCaptureFailed(failure)` (camera error / not ready) |
+
+Behaviour:
+- A shutter press always yields an image (lenient processing): if no card outline is found the full
+  photo is returned (`capture.isCropped = false`). Quality problems are reported in
+  `capture.qualityProblems`, never blocking.
+- The side is checked: `capture.isWrongSide` tells you if the officer shot the other side. Set
+  `NationalIdCaptureOptions(rejectWrongSide = true)` to fail such captures instead (then the ViewModel
+  needs a "capture failed" event to re-enable the button — today `isCaptureImages` stays `true` after an error).
+- `NationalIdCaptureOptions(autoCapture = true)` adds hands-free capture once the card is steady and
+  sharp; it reports through the same `onCaptureStarted` → `onCaptured`, so the ViewModel is unchanged.
+- `capture.bytes` is the same image already encoded within 250 KB (`options.output`); the ViewModel's
+  `toJpegBase64(MAX_IMAGE_SIZE_KB)` keeps working on `capture.image` as before.
+- Android needs the CAMERA permission granted before the screen shows (the app already does this);
+  iOS asks on first use.
+
+Dependency (presentation module `features/nationalidcheck/presentation/build.gradle.kts`, `commonMain`):
+
+```kotlin
+implementation("com.mylo.vision:vision-nid-capture:0.1.0")   // brings vision-documents, vision-a4, vision-core
+```
+
+plus `mavenLocal()` (or the GitHub Packages repository) in `settings.gradle.kts`. Publish with:
+
+```bash
+./gradlew :vision-core:publishToMavenLocal :vision-a4:publishToMavenLocal :vision-documents:publishToMavenLocal :vision-nid-capture:publishToMavenLocal
+```
+
+Verified: a throwaway consumer with the workspace toolchain (Gradle 9.3.1, AGP 9.1.1, Kotlin 2.3.21,
+Compose Multiplatform 1.9.0, `android.builtInKotlin=false`, `android.newDsl=false`, JVM 11) compiled the
+rewritten screen against the published `vision-nid-capture:0.1.0`: Android release AAR built and an
+`iosSimulatorArm64` static framework linked. Not yet run on a device.
+
+## What the app needs and what the SDK provides
+
+| mylo-workspace today | SDK |
+|---|---|
+| `core:camera` `DocumentDetectionAspect { A4, CARD }` | `DocumentKind.A4_PAGE` / `DocumentKind.NATIONAL_ID` |
+| Android: `ContractDocumentAnalyzer` (bright-blob bounding box, every 3rd frame) | `LiveDocumentAnalyzer.analyze(LumaFrame)`: four corners, completeness, quality, stability, ID side, auto-capture signal |
+| iOS: detection/overlay/crop parameters ignored | Same analyzer on the NV12 Y plane, same behaviour as Android |
+| `cropBitmapToBounds`: axis-aligned crop, no perspective correction | `DocumentScanner.process(bytes, kind, options)`: re-detects on the full-resolution photo, refines corners, perspective-corrects to exact card / A4 proportions |
+| Manual shutter only | Manual shutter + optional auto-capture (`shouldCapture`), duplicate-page guard for A4 |
+| `toJpegByteArray(250 KB)`, `toPngByteArray()` (≤ 1.9 MB), rescan JPEG ≤ 1800 KB | `OutputSpec(format, maxBytes, maxLongSide)`: quality stepped down, then downscaled, until under `maxBytes` |
+| `List<ImageBitmap>.toPdfByteArray()` (card KYC) | `PdfExporter().exportImages(List<ByteArray>)`: one A4 page per image, JPEG embedded without re-encoding, streams to file if needed |
+| Server-side OCR of the NID | The SDK has no OCR; it only detects, checks the side and crops |
+| CameraX `ImageAnalysis` with no resolution set (CameraX default 640×480) | Supported: live "big enough" checks are relative to the frame (A4: page ≥ 50 % of the frame's long side; ID: ≥ 45 % of the short side on small streams) |
+
+## Build compatibility (verified)
+
+A throwaway consumer project with the workspace toolchain — Gradle 9.3.1, AGP 9.1.1,
+Kotlin 2.3.21, `com.android.library` + `androidTarget`, `android.builtInKotlin=false`,
+`android.newDsl=false`, JVM 11, minSdk 24, static iOS frameworks — compiled against the published
+`vision-documents:0.1.0`: Android release AAR built (including a CameraX `ImageAnalysis.Analyzer`
+using the SDK), `iosArm64` compiled and an `iosSimulatorArm64` framework linked.
+
+- The SDK emits **JVM 11 bytecode** (so the app, which targets JVM 11, can inline SDK code).
+- The SDK is built with Kotlin 2.2.21 / coroutines 1.10.2; Kotlin 2.3 reads those libraries and
+  Gradle resolves coroutines to the app's 1.11.0.
+- On iOS the SDK is compiled into the app's existing `ComposeApp` static framework: no second
+  framework, no CocoaPods/SPM.
+- Not used by the app and not needed: `vision-opencv` (+≈ 24 MB native code per ABI), `vision-ui`,
+  `vision-camera`, `vision-a4-ui`. `vision-nid-capture` is only needed for the drop-in NID screen above.
+
+## Getting the dependency
+
+```bash
+# in the SDK repo
+./gradlew :vision-core:publishToMavenLocal :vision-a4:publishToMavenLocal :vision-documents:publishToMavenLocal
+```
+
+The app then adds `mavenLocal()` and `implementation("com.mylo.vision:vision-documents:0.1.0")`
+(it brings `vision-core` and `vision-a4`). For CI, set `vision.publish.url` in the SDK's
+`gradle.properties` (e.g. a btechlabs GitHub Packages repository) and run `./gradlew publish` with
+`GIT_USERNAME`/`GIT_TOKEN` (local.properties) or `GITHUB_USERNAME`/`GITHUB_TOKEN`. The app already
+uses the same credential names for its other GitHub Packages repositories.
+
+## API
+
+```kotlin
+val scanner = DocumentScanner()        // thread-safe; one per app (e.g. Koin single)
+
+// Live frames (one analyzer per capture step, used from the analysis thread)
+val analyzer = scanner.newLiveAnalyzer(DocumentKind.NATIONAL_ID, expectedSide = DocumentSide.FRONT, autoCapture = true)
+val state = analyzer.analyze(LumaFrame(width, height, yPlane, rowStride, rotationDegrees))
+// state.isDetected, isComplete, corners (normalized upright), boundingBox, side, hint,
+// qualityProblems, stabilityProgress, isReadyToCapture, shouldCapture (true once)
+
+// After the still was taken / handled
+analyzer.onCaptureHandled(accepted = true)
+
+// Full-resolution still -> cropped, size-bounded bytes
+val result = scanner.process(photoBytes, DocumentKind.NATIONAL_ID, CaptureOptions(
+    output = OutputSpec(EncodedFormat.JPEG, maxBytes = 250 * 1024),
+    expectedSide = DocumentSide.FRONT,
+    manual = true,                     // the officer pressed the shutter
+))
+when (result) {
+    is DocumentCaptureResult.Success -> result.image   // JPEG bytes; result.isCropped, side, qualityProblems
+    is DocumentCaptureResult.Failure -> result.reason  // NO_DOCUMENT, WRONG_SIDE, LOW_QUALITY, INCOMPLETE, ...
+}
+```
+
+### Padding (like the ID output)
+
+Both document kinds return the document with a margin of real surroundings, perspective-corrected
+with it (ID: `ScannerConfig.output.padding`, default 4 % of the card width; A4: `A4CropConfig.padding`,
+default 4 % of the page's short side; outside the photo the margin is white).
+`DocumentCaptureResult.Success.documentBounds` gives the document's rectangle inside `image` (in output
+pixels) for a tight crop or an outline. Set the padding to 0 for a tight crop.
+
+### Manual vs automatic captures
+
+- **Automatic** (`manual = false`): strict. Low quality, incomplete or no document → `Failure`.
+- **Manual** (`manual = true`): never blocks the officer. Quality problems are reported in
+  `qualityProblems` instead of failing; if no outline is found the whole photo is returned with
+  `isCropped = false`. `WRONG_SIDE` still fails when the side is clearly the other one (an
+  undeterminable side is accepted).
+
+## Mapping each capture flow
+
+The app's boundary everywhere is `ImageBitmap` (`CameraResult.Success(previewImage)`,
+`onCaptured: (ImageBitmap) -> Unit`). `core:camera` can keep it: take the still as bytes, run
+`scanner.process`, then `bytes.toImageBitmap()` (already in `core:camera`). ViewModels, events and
+upload use cases do not need to change.
+
+| Flow (workspace file) | Kind | Suggested options | Then |
+|---|---|---|---|
+| NID check front/back (`nationalidcheck/.../CaptureNationalID.kt`) | `NATIONAL_ID` | use `vision-nid-capture` (section above) | the existing base64 upload + server OCR |
+| Card linking/replacement NID (`cards/.../CaptureCardNidDocument.kt`) | `NATIONAL_ID` | same | `RunCardNidOcrUseCase` |
+| Upload docs: KYC, contract p1/p2, PN (`uploaddocs/.../CaptureDocs.kt`) | `A4_PAGE` | activation: `OutputSpec(PNG, maxBytes = 1_900_000)`; rescan: `OutputSpec(JPEG, maxBytes = 1_800 * 1024)`; `mode = DOCUMENT` for the most readable scans | `UploadDocsUseCase` / rescan upload |
+| Card KYC pages incl. NID photocopy (`cards/.../CaptureCardKycPage.kt`) | `A4_PAGE` | `OutputSpec(JPEG, maxLongSide = 1754)` (150 dpi, like today) | `PdfExporter().exportImages(pages).bytes` → `UploadCardKycDocUseCase` |
+| Shipment receipt (`cards/.../CaptureShipmentReceipt.kt`) | `A4_PAGE` if the receipt is A4 | `manual = true` (a non-A4 receipt falls back to the full photo) | existing upload |
+
+Byte budgets above are the app's current limits; adjust if the backend limits change.
+
+### Camera wiring
+
+- **Android** (`core:camera` `CameraView.android.kt`): replace `ContractDocumentAnalyzer` with an
+  `ImageAnalysis.Analyzer` that wraps the Y plane in `LumaFrame(width, height, bytes, rowStride,
+  imageInfo.rotationDegrees)` and calls `analyzer.analyze(...)`. Keep `STRATEGY_KEEP_ONLY_LATEST`.
+  For capture, write the still to memory as JPEG (EXIF orientation is applied by the SDK) instead
+  of the current decode-to-1080×1920 + crop. If `state.shouldCapture`, call the existing
+  `capturePhoto`.
+- **iOS** (`CameraView.ios.kt`): add an `AVCaptureVideoDataOutput` (NV12,
+  `alwaysDiscardsLateVideoFrames = true`, serial queue) and feed `LumaFrame(width, height, yPlane,
+  bytesPerRow, rotationDegrees = 90)`. Pass `AVCapturePhoto.fileDataRepresentation()` bytes to
+  `scanner.process`. A complete reference driver is in `vision-a4-ui/src/iosMain/.../A4Camera.ios.kt`.
+- **Overlay**: draw `state.corners` (a real quadrilateral) instead of the bounding box. Corners are
+  normalized to the upright analysis frame; for an aspect-fill preview,
+  `scale = max(viewW / frameWidth, viewH / frameHeight)`, offset to centre.
+- **Hints**: `DocumentHint` values map to the app's localized strings (EN/AR).
+
+## Privacy
+
+All processing is on-device; the SDK has no network code and does not log image content.
+Intermediate pixel buffers are wiped after use. Nothing is written to disk by `DocumentScanner`
+(the A4 contract session with file storage is a separate, opt-in API).
+
+## Known limitations
+
+- Detection and quality thresholds were calibrated on real **ID card** photos; the A4 pipeline is
+  validated on synthetic images only. Collect real captures from the app's flows (both platforms,
+  office lighting, officers' typical devices) before relying on auto-capture in production.
+- A4 detection rejects non-A4 sheets (US Letter, receipts): use manual capture for those.
+- Text direction (a page photographed upside down) is not corrected automatically.

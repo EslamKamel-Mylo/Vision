@@ -1,0 +1,16 @@
+.gradle/
+build/
+local.properties
+.idea/
+.kotlin/
+*.iml
+.DS_Store
+captures/
+# Never commit real national ID images.
+**/test-dataset/
+*.nid.jpg
+*.nid.png
+# Xcode
+xcuserdata/
+*.xcuserstate
+sample-ios/VisionSample.xcodeproj/project.xcworkspace/xcuserdata/

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- App-private cache only; files are deleted on retry/exit. Never shared storage. -->
+    <cache-path name="scans" path="scans/" />
+    <cache-path name="contracts" path="contracts/" />
+</paths>
