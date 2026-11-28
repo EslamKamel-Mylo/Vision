@@ -4,19 +4,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
-import com.mylo.vision.documents.CaptureFailure
-import com.mylo.vision.documents.CaptureOptions
-import com.mylo.vision.documents.DocumentCaptureResult
-import com.mylo.vision.documents.DocumentKind
-import com.mylo.vision.documents.DocumentScanner
-import com.mylo.vision.documents.LiveDocumentAnalyzer
-import com.mylo.vision.documents.LiveDocumentState
+import com.mylo.vision.api.EgyptianIdScanner
+import com.mylo.vision.api.ScanSession
+import com.mylo.vision.image.ImageOps
 import com.mylo.vision.image.LumaSource
+import com.mylo.vision.image.RgbImage
+import com.mylo.vision.model.DocumentDetectionResult
+import com.mylo.vision.model.DocumentQuality
+import com.mylo.vision.model.DocumentSide
+import com.mylo.vision.model.OutputFormat
+import com.mylo.vision.model.Rect
+import com.mylo.vision.model.ScanError
+import com.mylo.vision.model.ScanFeedback
+import com.mylo.vision.model.ScanResult
+import com.mylo.vision.model.ScannerState
+import com.mylo.vision.model.ScannerStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,32 +50,41 @@ internal class NidCaptureListener(
 )
 
 /**
- * Drives one [NationalIdCameraView]: holds the live analysis, the shutter and the torch.
- * Create with [rememberNationalIdCaptureController]. Every capture — the shutter ([capture]) or
- * auto-capture — reports through the view's `onCaptureStarted` → `onCaptured` / `onCaptureFailed`.
+ * Drives one [NationalIdCameraView]: live analysis (the same [ScanSession] engine as the SDK's sample
+ * scanner), the shutter, auto-capture and the torch. Create with [rememberNationalIdCaptureController].
+ *
+ * Every capture reports through the view's callbacks: `onCaptureStarted` → `onCaptured` /
+ * `onCaptureFailed`. A shutter press ([capture]) calls `onCaptureStarted` at once and always ends in one
+ * of the two; an auto-capture calls `onCaptureStarted` + `onCaptured` only once it succeeded (a still
+ * rejected by the strict auto checks is dropped silently and scanning continues).
  */
 @Stable
 public class NationalIdCaptureController internal constructor(
-    public val scanner: DocumentScanner,
+    public val scanner: EgyptianIdScanner,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val captureLock = Mutex()
 
     // Written on the main thread, read on the camera's analysis thread.
-    @Volatile private var analyzer: LiveDocumentAnalyzer? = null
+    @Volatile private var session: ScanSession? = null
     @Volatile private var active: Boolean = true
-    @Volatile private var captureHandled: Boolean? = null
     @Volatile private var closed = false
 
     private var side: NationalIdSide = NationalIdSide.FRONT
     private var options: NationalIdCaptureOptions = NationalIdCaptureOptions()
+    private var sessionJob: Job? = null
+    /** Status shown while a capture runs / after success (the session is paused then). */
+    private var override: ScannerStatus? = null
+    private var lastDetected = false
     internal var driver: NidCameraDriver? = null
     internal var listener: NidCaptureListener? = null
-    private var lastDetected = false
 
-    private val _liveState = MutableStateFlow<LiveDocumentState?>(null)
-    /** Latest analysed frame (corners, side, hint, quality); null while inactive or before the first frame. */
-    public val liveState: StateFlow<LiveDocumentState?> = _liveState.asStateFlow()
+    private val liveScanners = HashMap<Boolean, EgyptianIdScanner>()
+    private val captureScanners = HashMap<Triple<Boolean, Int, Int>, EgyptianIdScanner>()
+
+    private val _status = MutableStateFlow(ScannerStatus(ScannerState.INITIALIZING))
+    /** What the AR overlay shows: live detection, hint, stability, capture/success states. */
+    public val status: StateFlow<ScannerStatus> = _status.asStateFlow()
 
     private val _isCapturing = MutableStateFlow(false)
     public val isCapturing: StateFlow<Boolean> = _isCapturing.asStateFlow()
@@ -78,8 +96,8 @@ public class NationalIdCaptureController internal constructor(
     public val torchOn: StateFlow<Boolean> = _torchOn.asStateFlow()
 
     /**
-     * Takes the photo now (the host screen's shutter button). The result arrives through the view's
-     * `onCaptured` / `onCaptureFailed`, preceded by `onCaptureStarted`.
+     * Takes the photo now (the host screen's shutter button). `onCaptureStarted` is called immediately,
+     * then `onCaptured` or `onCaptureFailed`.
      * @return false when no capture was started (camera not ready, or a capture is already running).
      */
     public fun capture(): Boolean {
@@ -102,17 +120,20 @@ public class NationalIdCaptureController internal constructor(
     // ---- view / driver plumbing --------------------------------------------------------------
 
     internal fun configure(side: NationalIdSide, options: NationalIdCaptureOptions, active: Boolean) {
-        val restart = analyzer == null || side != this.side || options.autoCapture != this.options.autoCapture
+        if (closed) return
+        val newSession = session == null || side != this.side || options.autoCapture != this.options.autoCapture
+        val reactivated = active && !this.active
         this.side = side
         this.options = options
         this.active = active
-        if (restart) {
-            analyzer = scanner.newLiveAnalyzer(DocumentKind.NATIONAL_ID, side.documentSide, options.autoCapture)
-            captureHandled = null
-            _liveState.value = null
+        if (newSession) {
+            startSession()
+        } else if (reactivated && !captureLock.isLocked) {
+            // Same step shown again (e.g. retake): scan from scratch.
+            override = null
+            session?.restart()
         }
-        if (!active) _liveState.value = null
-        reportDetected(_liveState.value)
+        publish()
     }
 
     internal fun onCameraReady(driver: NidCameraDriver, torchAvailable: Boolean) {
@@ -128,58 +149,95 @@ public class NationalIdCaptureController internal constructor(
 
     /** Called on the camera's analysis thread for every frame (latest-frame strategy). */
     internal fun onFrame(frame: LumaSource) {
-        if (closed) return
-        val a = analyzer ?: return
-        captureHandled?.let { a.onCaptureHandled(it); captureHandled = null }
-        if (!active || captureLock.isLocked) return
-        val state = a.analyze(frame)
-        if (a !== analyzer || !active) return
-        _liveState.value = state
-        scope.launch { reportDetected(state) }
-        if (state.shouldCapture) scope.launch { autoCapture(a) }
+        if (closed || !active || captureLock.isLocked) return
+        session?.analyzeFrame(frame)
     }
 
     internal fun close() {
         closed = true
+        sessionJob?.cancel()
+        session?.close()
+        session = null
         scope.cancel()
         driver = null
         listener = null
-        analyzer = null
+    }
+
+    private fun startSession() {
+        sessionJob?.cancel()
+        session?.close()
+        override = null
+        val s = liveScanner(options.autoCapture).createSession(scope, side.documentSide)
+        session = s
+        sessionJob = scope.launch {
+            launch { s.status.collect { publish() } }
+            launch {
+                s.captureRequests.collect {
+                    if (active && override == null && options.autoCapture) runCapture(automatic = true) else s.restart()
+                }
+            }
+        }
+        s.start()
+    }
+
+    private fun publish() {
+        val s = override ?: if (active) session?.status?.value ?: IDLE else IDLE
+        _status.value = s
+        val detected = s.detection != null
+        if (detected != lastDetected) {
+            lastDetected = detected
+            listener?.onDocumentDetected?.invoke(detected)
+        }
+    }
+
+    private fun show(s: ScannerStatus?) {
+        override = s
+        publish()
     }
 
     // ---- capture -----------------------------------------------------------------------------
-
-    private suspend fun autoCapture(from: LiveDocumentAnalyzer) {
-        if (from !== analyzer || !active || !options.autoCapture || captureLock.isLocked) {
-            captureHandled = false
-            return
-        }
-        runCapture(automatic = true)
-    }
 
     private suspend fun runCapture(automatic: Boolean) {
         if (!captureLock.tryLock()) return
         val listener = listener
         val side = side
         val options = options
+        val session = session
+        val detection = session?.status?.value?.detection
+        var succeeded = false
         _isCapturing.value = true
-        var accepted = false
+        show(ScannerStatus(ScannerState.CAPTURING, ScanFeedback.CAPTURING, detection, 1f))
         try {
-            listener?.onCaptureStarted?.invoke()
-            val result = takeAndProcess(side, options, automatic)
-            accepted = result is NationalIdCaptureResult.Success
+            if (!automatic) listener?.onCaptureStarted?.invoke()
+            val result = takeAndProcess(side, options, automatic, detection)
             when (result) {
-                is NationalIdCaptureResult.Success -> listener?.onCaptured?.invoke(result.capture)
+                null -> Unit // strict auto-capture rejected the still: keep scanning
+                is NationalIdCaptureResult.Success -> {
+                    show(ScannerStatus(ScannerState.SUCCESS, ScanFeedback.DONE, detection, 1f))
+                    if (options.successAnimationMillis > 0) delay(options.successAnimationMillis)
+                    succeeded = true
+                    if (automatic) listener?.onCaptureStarted?.invoke()
+                    listener?.onCaptured?.invoke(result.capture)
+                }
                 is NationalIdCaptureResult.Failure -> listener?.onCaptureFailed?.invoke(result)
             }
         } finally {
-            captureHandled = accepted
             _isCapturing.value = false
+            if (!succeeded) {
+                override = null
+                if (this.session === session) session?.restart()
+            }
+            publish()
             captureLock.unlock()
         }
     }
 
-    private suspend fun takeAndProcess(side: NationalIdSide, options: NationalIdCaptureOptions, automatic: Boolean): NationalIdCaptureResult {
+    private suspend fun takeAndProcess(
+        side: NationalIdSide,
+        options: NationalIdCaptureOptions,
+        automatic: Boolean,
+        detection: DocumentDetectionResult?,
+    ): NationalIdCaptureResult? {
         val driver = driver ?: return NationalIdCaptureResult.Failure(NationalIdCaptureFailure.CAMERA_NOT_READY, "Camera is not ready")
         val photo = try {
             driver.takePhoto()
@@ -188,69 +246,144 @@ public class NationalIdCaptureController internal constructor(
         } catch (t: Throwable) {
             return NationalIdCaptureResult.Failure(NationalIdCaptureFailure.CAMERA_ERROR, t.message ?: "Capture failed")
         }
-        // Always processed leniently: a shutter press must never be blocked, and auto-capture only
-        // fires once the live frames already passed the quality and stability gates.
+        show(ScannerStatus(ScannerState.PROCESSING, ScanFeedback.PROCESSING, detection, 1f))
         val processed = try {
-            scanner.process(
-                photo,
-                DocumentKind.NATIONAL_ID,
-                CaptureOptions(
-                    output = options.output,
-                    expectedSide = if (options.rejectWrongSide) side.documentSide else null,
-                    manual = true,
-                ),
-            )
+            withContext(Dispatchers.Default) { process(photo, side, options, strict = automatic) }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            NationalIdCaptureResult.Failure(NationalIdCaptureFailure.PROCESSING_FAILED, t.message ?: "Processing failed")
         } finally {
             photo.fill(0)
         }
-        return when (processed) {
-            is DocumentCaptureResult.Failure -> NationalIdCaptureResult.Failure(processed.reason.toNid(), processed.message, processed.side)
-            is DocumentCaptureResult.Success -> {
-                val bitmap = withContext(Dispatchers.Default) { decodeImageBitmap(processed.image, options.previewMaxSide) }
+        return processed
+    }
+
+    /**
+     * One decode (≤ 2560 px), detection on the full-resolution still, perspective crop, one JPEG encode
+     * — the same pipeline as the sample scanner. Re-encodes only if the result exceeds the byte budget.
+     * Returns null when a strict (auto) capture is rejected.
+     */
+    private fun process(photo: ByteArray, side: NationalIdSide, options: NationalIdCaptureOptions, strict: Boolean): NationalIdCaptureResult? {
+        val required = if (strict || options.rejectWrongSide) side.documentSide else null
+        return when (val r = captureScanner(strict, options).processImageBlocking(photo, required)) {
+            is ScanResult.Success -> {
+                val doc = r.document
+                val bytes = fitBudget(doc.image, options)
+                if (bytes !== doc.image) doc.wipe()
+                val capture = build(bytes, side, doc.side, true, doc.quality, doc.width, doc.cardBounds, automatic = strict)
                     ?: return NationalIdCaptureResult.Failure(NationalIdCaptureFailure.DECODE_FAILED, "Cropped image could not be decoded")
-                NationalIdCaptureResult.Success(
-                    NationalIdCapture(
-                        image = bitmap,
-                        bytes = processed.image,
-                        format = processed.format,
-                        width = processed.width,
-                        height = processed.height,
-                        side = side,
-                        detectedSide = processed.side,
-                        isCropped = processed.isCropped,
-                        qualityScore = processed.qualityScore,
-                        qualityProblems = processed.qualityProblems,
-                        cardBounds = processed.documentBounds,
-                        isAutomatic = automatic,
-                    ),
-                )
+                NationalIdCaptureResult.Success(capture)
+            }
+            is ScanResult.Failure -> when {
+                strict -> null
+                r.error is ScanError.WrongSide ->
+                    NationalIdCaptureResult.Failure(NationalIdCaptureFailure.WRONG_SIDE, r.error.message, r.detection?.side ?: DocumentSide.UNKNOWN)
+                r.error is ScanError.DecodeFailed ->
+                    NationalIdCaptureResult.Failure(NationalIdCaptureFailure.DECODE_FAILED, r.error.message)
+                // Shutter capture with no usable outline: never block the officer, keep the whole photo.
+                else -> fullPhoto(photo, side, options)
             }
         }
     }
 
-    private fun reportDetected(state: LiveDocumentState?) {
-        val detected = active && state?.isDetected == true
-        if (detected == lastDetected) return
-        lastDetected = detected
-        listener?.onDocumentDetected?.invoke(detected)
+    private fun fullPhoto(photo: ByteArray, side: NationalIdSide, options: NationalIdCaptureOptions): NationalIdCaptureResult {
+        val img = try {
+            scanner.codec.decode(photo, (options.maxOutputWidth * 1.25f).toInt())
+        } catch (t: Throwable) {
+            return NationalIdCaptureResult.Failure(NationalIdCaptureFailure.DECODE_FAILED, t.message ?: "Photo could not be decoded")
+        }
+        val encoded = try {
+            scanner.codec.encode(img, OutputFormat.JPEG, options.jpegQuality)
+        } finally {
+            img.wipe()
+        }
+        val bytes = fitBudget(encoded, options)
+        val full = Rect(0f, 0f, img.width.toFloat(), img.height.toFloat())
+        val capture = build(bytes, side, DocumentSide.UNKNOWN, false, null, img.width, full, automatic = false)
+            ?: return NationalIdCaptureResult.Failure(NationalIdCaptureFailure.DECODE_FAILED, "Photo could not be decoded")
+        return NationalIdCaptureResult.Success(capture)
     }
 
-    private fun CaptureFailure.toNid(): NationalIdCaptureFailure = when (this) {
-        CaptureFailure.DECODE_FAILED -> NationalIdCaptureFailure.DECODE_FAILED
-        CaptureFailure.WRONG_SIDE -> NationalIdCaptureFailure.WRONG_SIDE
-        // Lenient processing does not produce the others; keep them distinct from camera errors.
-        CaptureFailure.NO_DOCUMENT, CaptureFailure.INCOMPLETE, CaptureFailure.LOW_QUALITY,
-        CaptureFailure.LOW_RESOLUTION, CaptureFailure.ENCODE_FAILED -> NationalIdCaptureFailure.ENCODE_FAILED
+    private fun build(
+        bytes: ByteArray,
+        side: NationalIdSide,
+        detectedSide: DocumentSide,
+        isCropped: Boolean,
+        quality: DocumentQuality?,
+        sourceWidth: Int,
+        bounds: Rect,
+        automatic: Boolean,
+    ): NationalIdCapture? {
+        val bitmap = decodeImageBitmap(bytes, Int.MAX_VALUE) ?: return null
+        val s = bitmap.width.toFloat() / sourceWidth
+        return NationalIdCapture(
+            image = bitmap,
+            bytes = bytes,
+            width = bitmap.width,
+            height = bitmap.height,
+            side = side,
+            detectedSide = detectedSide,
+            isCropped = isCropped,
+            quality = quality,
+            cardBounds = if (s == 1f) bounds else Rect(bounds.left * s, bounds.top * s, bounds.right * s, bounds.bottom * s),
+            isAutomatic = automatic,
+        )
+    }
+
+    /** Lowers JPEG quality, then size, until [bytes] fits [NationalIdCaptureOptions.maxBytes]. Usually a no-op. */
+    private fun fitBudget(bytes: ByteArray, options: NationalIdCaptureOptions): ByteArray {
+        val max = options.maxBytes ?: return bytes
+        if (bytes.size <= max) return bytes
+        var img: RgbImage = scanner.codec.decode(bytes, Int.MAX_VALUE)
+        try {
+            for (q in listOf(80, 70, 60)) {
+                if (q >= options.jpegQuality) continue
+                val out = scanner.codec.encode(img, OutputFormat.JPEG, q)
+                if (out.size <= max) return out
+            }
+            while (img.width > 480) {
+                val smaller = ImageOps.resize(img, (img.width * 0.85f).toInt(), (img.height * 0.85f).toInt())
+                img.wipe()
+                img = smaller
+                val out = scanner.codec.encode(img, OutputFormat.JPEG, 70)
+                if (out.size <= max) return out
+            }
+            return scanner.codec.encode(img, OutputFormat.JPEG, 60)
+        } finally {
+            img.wipe()
+        }
+    }
+
+    private fun liveScanner(autoCapture: Boolean): EgyptianIdScanner = liveScanners.getOrPut(autoCapture) {
+        val c = scanner.config
+        EgyptianIdScanner.create(c.copy(autoCapture = c.autoCapture.copy(enabled = autoCapture)), scanner.backend, scanner.codec)
+    }
+
+    private fun captureScanner(strict: Boolean, o: NationalIdCaptureOptions): EgyptianIdScanner =
+        captureScanners.getOrPut(Triple(strict, o.maxOutputWidth, o.jpegQuality)) {
+            val c = scanner.config
+            val output = c.output.copy(format = OutputFormat.JPEG, jpegQuality = o.jpegQuality, maxOutputWidth = o.maxOutputWidth, keepOriginal = false)
+            val quality = if (strict) c.quality else c.quality.copy(
+                minimumSharpness = 0f, minimumBrightness = 0f, minimumGlare = 0f, minimumUniformity = 0f,
+                minimumResolution = 0f, requireCompleteDocument = false,
+            )
+            EgyptianIdScanner.create(c.copy(output = output, quality = quality), scanner.backend, scanner.codec)
+        }
+
+    private companion object {
+        val IDLE = ScannerStatus(ScannerState.SEARCHING, ScanFeedback.NONE)
     }
 }
 
 /**
  * A controller for one [NationalIdCameraView], released when it leaves the composition.
- * @param scanner share one [DocumentScanner] app-wide (e.g. a DI singleton); a private one by default.
+ * @param scanner share one [EgyptianIdScanner] app-wide (e.g. a DI singleton, optionally with the OpenCV
+ *   backend); a default one otherwise.
  */
 @Composable
-public fun rememberNationalIdCaptureController(scanner: DocumentScanner? = null): NationalIdCaptureController {
-    val controller = remember(scanner) { NationalIdCaptureController(scanner ?: DocumentScanner()) }
+public fun rememberNationalIdCaptureController(scanner: EgyptianIdScanner? = null): NationalIdCaptureController {
+    val controller = remember(scanner) { NationalIdCaptureController(scanner ?: EgyptianIdScanner.create()) }
     DisposableEffect(controller) { onDispose { controller.close() } }
     return controller
 }

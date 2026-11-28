@@ -7,10 +7,15 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
 }
 
+apply(from = rootProject.file("gradle/publishing.gradle.kts"))
+
 kotlin {
     explicitApi()
     jvmToolchain(17)
-    androidTarget { compilerOptions { jvmTarget.set(JvmTarget.JVM_11) } }
+    androidTarget {
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_11) }
+        publishLibraryVariants("release")
+    }
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "MyloVision"

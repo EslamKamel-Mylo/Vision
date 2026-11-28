@@ -5,10 +5,15 @@ plugins {
     alias(libs.plugins.android.library)
 }
 
+apply(from = rootProject.file("gradle/publishing.gradle.kts"))
+
 kotlin {
     explicitApi()
     jvmToolchain(17)
-    androidTarget { compilerOptions { jvmTarget.set(JvmTarget.JVM_11) } }
+    androidTarget {
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_11) }
+        publishLibraryVariants("release")
+    }
     iosArm64()
     iosSimulatorArm64()
 

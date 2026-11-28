@@ -2,7 +2,8 @@
 // mylo-workspace/features/nationalidcheck/presentation/src/commonMain/kotlin/com/nationalidcheck/presentation/nidcheck/type/CaptureNationalID.kt
 // Same signature, same events (StartCapture, CaptureFrontID/CaptureBackID(ImageBitmap), BackToInstructionsNationalID,
 // UploadNationalID) — NIDCheckViewModel, NIDCheckState and NIDCheckScreen do not change.
-// The images are now cropped to the card and perspective-corrected on-device by the Vision SDK.
+// The images are now cropped to the card and perspective-corrected on-device by the Vision SDK, and the
+// camera shows the SDK's AR overlay (card highlight, scan sweep, capture flash, wrong-side flip hint).
 package com.nationalidcheck.presentation.nidcheck.type
 
 import androidx.compose.animation.Crossfade
@@ -15,7 +16,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalInspectionMode
 import com.core.camera.sound.AppSound
 import com.core.camera.sound.rememberCameraSound
-import com.mylo.designSystem
 import com.mylo.vision.nid.NationalIdCameraView
 import com.mylo.vision.nid.NationalIdSide
 import com.mylo.vision.nid.rememberNationalIdCaptureController
@@ -35,7 +35,7 @@ fun CaptureNationalID(state: NIDCheckState, isPortrait: Boolean, onEvent: (NIDCh
     val cameraSound = rememberCameraSound()
     val isInPreview = LocalInspectionMode.current
 
-    // Tip: pass a Koin `single { DocumentScanner() }` here to share one scanner app-wide.
+    // Tip: pass a Koin `single { EgyptianIdScanner.create() }` here to share one scanner app-wide.
     val controller = rememberNationalIdCaptureController()
     val side = if (state.type is NIDCheckType.CaptureBackNationalID) NationalIdSide.BACK else NationalIdSide.FRONT
     val onClose: () -> Unit = { onEvent(NIDCheckEvent.BackToInstructionsNationalID) }
@@ -65,7 +65,6 @@ fun CaptureNationalID(state: NIDCheckState, isPortrait: Boolean, onEvent: (NIDCh
                 active = state.type !is NIDCheckType.CaptureNationalIDCompleted && !state.isCaptureImages,
                 showDetectionOverlay = state.showDetectionOverlay,
                 isPortrait = isPortrait,
-                detectedColor = designSystem.status.successDefault,
                 onCaptureStarted = {
                     cameraSound.play(AppSound.CAMERA_SHUTTER)
                     onEvent(NIDCheckEvent.StartCapture)

@@ -13,7 +13,7 @@ orientation-normalised image with metadata. No guide rectangle, no shutter butto
 | `vision-ui` | Android, iOS (Compose Multiplatform) | Optional `VisionScannerView` + overlay; iOS framework `MyloVision` |
 | `vision-a4` | Android, iOS, JVM | **A4 contract scanner** (separate product, no ID code): A4 page detection — Phase 1 of [docs/A4_SCANNER_PLAN.md](docs/A4_SCANNER_PLAN.md) |
 | `vision-documents` | Android, iOS, JVM | **Integration facade** for apps with their own camera/UI: one API for national IDs and A4 pages (live analyzer, crop, size-budgeted encoding). Published to Maven; see [docs/MYLO_WORKSPACE_INTEGRATION.md](docs/MYLO_WORKSPACE_INTEGRATION.md) |
-| `vision-nid-capture` | Android (CameraX), iOS (AVFoundation) (Compose Multiplatform) | **Drop-in NID capture** for screens with their own chrome: `NationalIdCameraView` (preview + live corner outline) + `rememberNationalIdCaptureController().capture()` → cropped `ImageBitmap`. Published to Maven; made for mylo-workspace's `CaptureNationalID` ([guide](docs/MYLO_WORKSPACE_INTEGRATION.md)) |
+| `vision-nid-capture` | Android (CameraX), iOS (AVFoundation) (Compose Multiplatform) | **Drop-in NID capture** for screens with their own chrome: `NationalIdCameraView` (preview + the sample's AR overlay, same `ScanSession` engine) + `rememberNationalIdCaptureController().capture()` → cropped `ImageBitmap`. Published to Maven; made for mylo-workspace's `CaptureNationalID` ([guide](docs/MYLO_WORKSPACE_INTEGRATION.md)) |
 | `sample-android` | Android | Demo app: permission, live scan, debug corners, result + quality, retry, share, gallery |
 | `sample-ios` | iOS | Xcode project `VisionSample.xcodeproj`: live scan (device) + photo test (Simulator); builds the Kotlin framework automatically |
 

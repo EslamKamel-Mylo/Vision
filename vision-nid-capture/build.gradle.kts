@@ -9,7 +9,8 @@ plugins {
 
 // Drop-in national ID capture for apps that keep their own screen chrome (title, shutter button,
 // card placeholder): camera preview + live corner overlay + manual/auto capture that returns a
-// cropped, perspective-corrected ImageBitmap. Built on :vision-documents. Published to Maven.
+// cropped, perspective-corrected ImageBitmap. Same engine (ScanSession) and AR overlay as the sample
+// scanner (:vision-ui). Published to Maven.
 apply(from = rootProject.file("gradle/publishing.gradle.kts"))
 
 kotlin {
@@ -24,7 +25,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":vision-documents"))
+            api(project(":vision-core"))
+            api(project(":vision-ui"))
             implementation(libs.kotlinx.coroutines.core)
             implementation(compose.runtime)
             implementation(compose.foundation)

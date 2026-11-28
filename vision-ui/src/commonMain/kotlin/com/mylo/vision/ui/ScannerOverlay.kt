@@ -143,6 +143,8 @@ public fun ScannerOverlay(
     modifier: Modifier = Modifier,
     showDebugCorners: Boolean = false,
     showDocumentHighlight: Boolean = true,
+    /** Show the hint capsule at the top (hide it when the host screen shows its own title/hints). */
+    showStatusCapsule: Boolean = true,
     /** Short custom hint titles (no detail line). Ignored when null; [hint] is used instead. */
     feedbackText: ((ScanFeedback) -> String)? = null,
     hint: (ScannerStatus) -> ScanHint = ::defaultScanHint,
@@ -151,6 +153,7 @@ public fun ScannerOverlay(
         if (showDocumentHighlight) DocumentHighlight(status)
         val detection = status.detection
         if (showDebugCorners && detection != null) DebugOutline(detection)
+        if (!showStatusCapsule) return@Box
         val resolved = if (feedbackText != null) ScanHint(feedbackText(status.feedback), null, severityOf(status.feedback)) else hint(status)
         StatusCapsule(
             status, resolved,

@@ -6,7 +6,9 @@ mylo-workspace has been changed**. Everything below is what the app would do to 
 ## NID check screen: `vision-nid-capture` (drop-in)
 
 `nationalidcheck/.../type/CaptureNationalID.kt` can use the SDK with **no change to its signature, events,
-state or ViewModel**. The module `vision-nid-capture` replaces exactly the screen's `CameraView` +
+state or ViewModel**. Since 0.2.0 it runs the same engine (`ScanSession`) and the same AR overlay as the
+SDK's sample scanner: the card is highlighted where it really is, the surroundings dim, a scan sweep runs
+while it steadies, a flash on capture, a check on success, and a flipping ghost card on the wrong side. The module `vision-nid-capture` replaces exactly the screen's `CameraView` +
 `controller.capturePhoto` pair; the app keeps its own chrome (`NationalIdPlaceHolder`, title, close,
 shutter button, flip animation, `CompletedNationalIdPlaceHolder`, shutter sound, test override).
 A ready-to-copy version of the file is in [mylo-workspace/CaptureNationalID.kt](mylo-workspace/CaptureNationalID.kt).
@@ -15,7 +17,8 @@ A ready-to-copy version of the file is in [mylo-workspace/CaptureNationalID.kt](
 |---|---|
 | input `state.type` (front / back / completed) | `side = NationalIdSide.FRONT/BACK`, `active = type !is CaptureNationalIDCompleted && !isCaptureImages` |
 | input `state.showDetectionOverlay`, `isPortrait` | `showDetectionOverlay`, `isPortrait` (iOS uses it; Android follows the display) |
-| `detectionOverlayPainter` + `detectionOverlayTint` (bounding box) | outline on the card's **real corners**, `detectedColor = designSystem.status.successDefault` |
+| `detectionOverlayPainter` + `detectionOverlayTint` (bounding box) | AR highlight on the card's **real corners** (system green / amber / red) |
+| — | optional hint capsule: `showHints = true`, localise with `hint = { status -> ScanHint(...) }` (off by default: the screen shows its own title there) |
 | `onDocumentDetected(Boolean)` | `onDocumentDetected(Boolean)` |
 | shutter → `StartCapture` → `controller.capturePhoto` | shutter → `controller.capture()` → `onCaptureStarted` (play sound, send `StartCapture`) |
 | `CameraResult.Success(previewImage)` → `CaptureFrontID/CaptureBackID(imagePreview)` | `onCaptured(capture)` → same events with `capture.image` (`ImageBitmap`), **cropped + perspective-corrected** |
@@ -24,12 +27,16 @@ A ready-to-copy version of the file is in [mylo-workspace/CaptureNationalID.kt](
 Behaviour:
 - A shutter press always yields an image (lenient processing): if no card outline is found the full
   photo is returned (`capture.isCropped = false`). Quality problems are reported in
-  `capture.qualityProblems`, never blocking.
+  `capture.qualityIssues`, never blocking. Capture = one decode (≤ 2560 px) + one JPEG encode (card
+  1280 px wide, quality 90), re-encoded only if it exceeds `maxBytes` (250 KB by default).
 - The side is checked: `capture.isWrongSide` tells you if the officer shot the other side. Set
   `NationalIdCaptureOptions(rejectWrongSide = true)` to fail such captures instead (then the ViewModel
   needs a "capture failed" event to re-enable the button — today `isCaptureImages` stays `true` after an error).
 - `NationalIdCaptureOptions(autoCapture = true)` adds hands-free capture once the card is steady and
-  sharp; it reports through the same `onCaptureStarted` → `onCaptured`, so the ViewModel is unchanged.
+  sharp. Auto-captures are strict (a blurry still is dropped and scanning continues) and call
+  `onCaptureStarted` + `onCaptured` only on success, so the ViewModel is unchanged.
+- Share one scanner app-wide: `rememberNationalIdCaptureController(scanner = koinInject())` with a Koin
+  `single { EgyptianIdScanner.create() }`.
 - `capture.bytes` is the same image already encoded within 250 KB (`options.output`); the ViewModel's
   `toJpegBase64(MAX_IMAGE_SIZE_KB)` keeps working on `capture.image` as before.
 - Android needs the CAMERA permission granted before the screen shows (the app already does this);
@@ -38,14 +45,14 @@ Behaviour:
 Dependency (presentation module `features/nationalidcheck/presentation/build.gradle.kts`, `commonMain`):
 
 ```kotlin
-implementation("com.mylo.vision:vision-nid-capture:0.1.0")   // brings vision-documents, vision-a4, vision-core
+implementation("com.mylo.vision:vision-nid-capture:0.2.0")   // brings vision-ui, vision-camera, vision-core
 ```
 
 plus the GitHub Packages repository in `settings.gradle.kts` (see [Getting the dependency](#getting-the-dependency)).
 
 Verified: a throwaway consumer with the workspace toolchain (Gradle 9.3.1, AGP 9.1.1, Kotlin 2.3.21,
 Compose Multiplatform 1.9.0, `android.builtInKotlin=false`, `android.newDsl=false`, JVM 11) compiled the
-rewritten screen against the published `vision-nid-capture:0.1.0`: Android release AAR built and an
+rewritten screen against `vision-nid-capture:0.2.0`: Android release AAR built and an
 `iosSimulatorArm64` static framework linked. Not yet run on a device.
 
 ## What the app needs and what the SDK provides
@@ -76,7 +83,7 @@ using the SDK), `iosArm64` compiled and an `iosSimulatorArm64` framework linked.
 - On iOS the SDK is compiled into the app's existing `ComposeApp` static framework: no second
   framework, no CocoaPods/SPM.
 - Not used by the app and not needed: `vision-opencv` (+≈ 24 MB native code per ABI), `vision-ui`,
-  `vision-camera`, `vision-a4-ui`. `vision-nid-capture` is only needed for the drop-in NID screen above.
+  `vision-camera`, `vision-a4-ui` — except that `vision-nid-capture` (the drop-in NID screen above) brings `vision-ui` and `vision-camera` for the AR overlay.
 
 ## Getting the dependency
 
@@ -98,17 +105,16 @@ The token needs `read:packages` and access to the `EslamKamel-Mylo/Vision` repos
 requires a token even for public packages). Then depend on what you need:
 
 ```kotlin
-implementation("com.mylo.vision:vision-nid-capture:0.1.0")  // drop-in NID screen (brings vision-documents)
-implementation("com.mylo.vision:vision-documents:0.1.0")    // facade only (brings vision-core, vision-a4)
+implementation("com.mylo.vision:vision-nid-capture:0.2.0")  // drop-in NID screen with AR (brings vision-ui, vision-camera, vision-core)
+implementation("com.mylo.vision:vision-documents:0.2.0")    // facade for the other flows (brings vision-core, vision-a4)
 ```
 
 **Releasing a new version** (SDK repo): push a tag `vX.Y.Z` — the *Publish SDK to GitHub Packages*
-workflow builds on macOS (needed for the iOS artifacts) and publishes `vision-core`, `vision-a4`,
-`vision-documents` and `vision-nid-capture` as `X.Y.Z`. Running the workflow manually publishes the
+workflow builds on macOS (needed for the iOS artifacts) and publishes `vision-core`, `vision-camera`,
+`vision-ui`, `vision-a4`, `vision-documents` and `vision-nid-capture` as `X.Y.Z`. Running the workflow manually publishes the
 `vision.version` in `gradle.properties`. A version can be published only once.
 
-Local testing without publishing: `./gradlew :vision-core:publishToMavenLocal :vision-a4:publishToMavenLocal
-:vision-documents:publishToMavenLocal :vision-nid-capture:publishToMavenLocal` and `mavenLocal()` in the app.
+Local testing without publishing: `./gradlew publishToMavenLocal` and `mavenLocal()` in the app.
 
 ## API
 
