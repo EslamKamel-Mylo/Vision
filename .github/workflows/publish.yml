@@ -1,0 +1,39 @@
+name: Publish SDK to GitHub Packages
+
+# Manual run (publishes the version in gradle.properties) or a tag push like v0.1.1 (publishes 0.1.1).
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    # macOS: the iOS (iosArm64 / iosSimulatorArm64) artifacts can only be built with Xcode.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "VERSION_ARG=-Pvision.version=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: Test
+        run: ./gradlew :vision-core:jvmTest :vision-documents:jvmTest --stacktrace
+      - name: Publish
+        env:
+          GITHUB_USERNAME: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >
+          ./gradlew $VERSION_ARG --no-configuration-cache
+          :vision-core:publishAllPublicationsToRemoteRepository
+          :vision-a4:publishAllPublicationsToRemoteRepository
+          :vision-documents:publishAllPublicationsToRemoteRepository
+          :vision-nid-capture:publishAllPublicationsToRemoteRepository
