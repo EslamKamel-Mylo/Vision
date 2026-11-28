@@ -91,6 +91,7 @@ public fun NationalIdCameraView(
                 showStatusCapsule = showHints,
                 hint = hint,
                 statusCapsulePadding = hintsPadding,
+                reducedEffects = controller.isLightweight,
             )
         }
     }

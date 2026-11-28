@@ -118,6 +118,22 @@ let vc = VisionScannerViewControllerKt.VisionScannerViewController(
 
 or without Compose: `IosCameraScanner(scanner:...)` + its `previewLayer`. See `sample-ios/`.
 
+## Low-end and old devices (national ID capture)
+
+`rememberNationalIdCaptureController(performanceMode = NationalIdPerformanceMode.AUTO)` (the default)
+switches the live card check to **lightweight** mode on low-end devices and in battery saver / Low Power
+Mode. Android: low-RAM device, ≤ 3 GB RAM, ≤ 4 cores or Android 7 (never on media performance class R+);
+iOS: ≤ 2.5 GB RAM (iPhone 8 and older). Force it with `STANDARD` / `LIGHTWEIGHT`;
+`controller.isLightweight` tells which one is active.
+
+Lightweight mode: 640×480 analysis stream (analysed at the same 640 px as the default 1280×960 one) and a
+≤ 1280×960 preview on Android, analysis paced to ≈ 10 fps with the CPU idle at least half the time,
+3 outline candidates per frame, the quality check on every 4th frame, 4 steady frames to auto-capture,
+and lighter overlay drawing. The captured still and its processing are unchanged.
+
+All devices: frames are skipped *before* they are copied when the pacing, a capture or `active = false`
+says so, and the AR overlay stops redrawing while no card is in view.
+
 ## Option B — images from your own camera or gallery
 
 ```kotlin

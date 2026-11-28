@@ -77,7 +77,7 @@ public class DocumentDetector(
         stage("downscale")
         // Live frames: fewer candidates and early exit keep latency bounded; stills get the full search.
         val live = kind == SourceKind.LIVE_FRAME
-        val detected = quadDetector.detect(gray, maxCandidates = if (live) 5 else 10)
+        val detected = quadDetector.detect(gray, maxCandidates = if (live) det.liveMaxCandidates.coerceAtLeast(1) else 10)
         // Still images that are already cropped to the card (gallery uploads, exported scans) have no
         // background around the card, so there is no border to find: try the whole frame too.
         val frameCandidate = if (!live) preCroppedCandidate(gray.width, gray.height) else null

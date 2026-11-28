@@ -65,6 +65,8 @@ import platform.CoreVideo.kCVPixelBufferPixelFormatTypeKey
 import platform.CoreVideo.kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
 import platform.Foundation.NSError
 import platform.Foundation.NSNumber
+import platform.Foundation.NSProcessInfo
+import platform.Foundation.lowPowerModeEnabled
 import platform.UIKit.UIInterfaceOrientationLandscapeLeft
 import platform.AVFoundation.AVCaptureVideoOrientationPortraitUpsideDown
 import platform.UIKit.UIInterfaceOrientationLandscapeRight
@@ -174,7 +176,8 @@ internal class NidIosCamera(
     }
 
     private fun analyze(sampleBuffer: CMSampleBufferRef?) {
-        if (stopped) return
+        // Paused, capturing, or paced out: skip before locking and copying the pixel buffer.
+        if (stopped || !controller.wantsFrame()) return
         val pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) ?: return
         CVPixelBufferLockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly)
         try {
@@ -310,6 +313,22 @@ private class NidPreviewHostView(
         UIDevice.currentDevice.endGeneratingDeviceOrientationNotifications()
     }
 }
+
+@Composable
+internal actual fun rememberIsLowEndDevice(): Boolean = remember { isLowEndDevice() }
+
+/**
+ * Low-end: ≤ 2.5 GB of RAM (iPhone 8 / 7 / SE 1st gen and older, older iPads), ≤ 2 CPU cores, or Low
+ * Power Mode is on.
+ */
+internal fun isLowEndDevice(): Boolean {
+    val info = NSProcessInfo.processInfo
+    if (info.lowPowerModeEnabled) return true
+    if (info.physicalMemory < LOW_END_RAM_BYTES) return true
+    return info.processorCount <= 2uL
+}
+
+private const val LOW_END_RAM_BYTES: ULong = 2_726_297_600uL // 2600 MiB
 
 internal actual fun decodeImageBitmap(bytes: ByteArray, maxSide: Int): ImageBitmap? {
     val image = runCatching { Image.makeFromEncoded(bytes) }.getOrNull() ?: return null

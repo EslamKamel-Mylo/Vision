@@ -90,9 +90,10 @@ public class ScanSession internal constructor(
         try {
             if (engine.status.state in IGNORED) return null
             // The quality check (~20% of a frame) only matters close to capture; otherwise run it on
-            // every 3rd frame and reuse the last result so hints (glare, dark...) stay current.
+            // every n-th frame and reuse the last result so hints (glare, dark...) stay current.
             frameIndex++
-            val needQuality = engine.status.stabilityProgress >= 0.4f || frameIndex % 3 == 0L || lastQuality == null
+            val interval = config.detection.liveQualityInterval.coerceAtLeast(1)
+            val needQuality = engine.status.stabilityProgress >= 0.4f || frameIndex % interval == 0L || lastQuality == null
             val out = liveDetector.detect(frame, SourceKind.LIVE_FRAME, evaluateQuality = needQuality)
             _frameStats.value = FrameStats(out.elapsedMs, out.analysisWidth, out.analysisHeight, out.candidatesEvaluated)
             val result = out.result?.let { r ->

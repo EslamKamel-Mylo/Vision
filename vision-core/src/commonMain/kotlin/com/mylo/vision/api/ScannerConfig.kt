@@ -41,6 +41,16 @@ public data class DetectionConfig(
     val completenessMargin: Float = 0.01f,
     /** Run sub-pixel edge refinement on the full-resolution source. */
     val refineCorners: Boolean = true,
+    /**
+     * Outline candidates classified per *live* frame (stills always try 10). Each costs a perspective
+     * warp + classification; lower values make every frame cheaper on slow devices.
+     */
+    val liveMaxCandidates: Int = 5,
+    /**
+     * Live frames: the image-quality check runs on every n-th frame (and on every frame once the card
+     * is nearly stable); the frames in between reuse the last result. 1 = every frame.
+     */
+    val liveQualityInterval: Int = 3,
 )
 
 public data class QualityConfig(

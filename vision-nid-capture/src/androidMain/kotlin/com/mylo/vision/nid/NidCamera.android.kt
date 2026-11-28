@@ -1,13 +1,17 @@
 package com.mylo.vision.nid
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.Process
 import android.util.Size
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -57,7 +61,15 @@ internal class NidAndroidCamera(
     private val previewView: PreviewView,
     private val onError: (String) -> Unit,
 ) : NidCameraDriver {
-    private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "nid-capture-analysis") }
+    private val lightweight = controller.isLightweight
+    private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread({
+            // Slightly below the UI / render threads so a busy analysis never makes the preview stutter
+            // (still the foreground scheduling group: nice < 10).
+            Process.setThreadPriority(if (lightweight) ANALYSIS_PRIORITY_LIGHTWEIGHT else ANALYSIS_PRIORITY)
+            r.run()
+        }, "nid-capture-analysis")
+    }
     private var provider: ProcessCameraProvider? = null
     private var imageCapture: ImageCapture? = null
     private var imageAnalysis: ImageAnalysis? = null
@@ -93,10 +105,13 @@ internal class NidAndroidCamera(
     private fun bind(cameraProvider: ProcessCameraProvider) {
         provider = cameraProvider
         val ratio = AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
+        // Lightweight: a 640×480 stream is analysed at the same 640 px as a 1280×960 one (which is
+        // downscaled 2×), but the camera, the copy and the downscale move 4× fewer pixels.
+        val analysisSize = if (lightweight) Size(640, 480) else Size(1280, 960)
         val analysis = ImageAnalysis.Builder()
             .setResolutionSelector(
                 ResolutionSelector.Builder().setAspectRatioStrategy(ratio)
-                    .setResolutionStrategy(ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                    .setResolutionStrategy(ResolutionStrategy(analysisSize, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
                     .build(),
             )
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -111,8 +126,11 @@ internal class NidAndroidCamera(
                     .build(),
             )
             .build()
+        val previewSelector = ResolutionSelector.Builder().setAspectRatioStrategy(ratio)
+        // Low-end GPUs / memory buses: a ≤ 1280×960 preview instead of the largest 4:3 stream.
+        if (lightweight) previewSelector.setResolutionStrategy(ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
         val preview = Preview.Builder()
-            .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio).build())
+            .setResolutionSelector(previewSelector.build())
             .build()
             .also { it.surfaceProvider = previewView.surfaceProvider }
         cameraProvider.unbindAll()
@@ -126,7 +144,8 @@ internal class NidAndroidCamera(
 
     private fun analyze(image: ImageProxy) {
         try {
-            if (stopped) return
+            // Paused, capturing, or paced out: release the buffer at once without copying it.
+            if (stopped || !controller.wantsFrame()) return
             val plane = image.planes[0] // Y plane, pixelStride == 1
             val buffer = plane.buffer
             val size = buffer.remaining()
@@ -213,6 +232,33 @@ internal actual fun decodeImageBitmap(bytes: ByteArray, maxSide: Int): ImageBitm
     val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
     return bmp.asImageBitmap()
 }
+
+@Composable
+internal actual fun rememberIsLowEndDevice(): Boolean {
+    val app = LocalContext.current.applicationContext
+    return remember(app) { isLowEndDevice(app) }
+}
+
+/**
+ * Low-end: the system says so (low-RAM device), battery saver is on, ≤ 3 GB of RAM, ≤ 4 CPU cores, or
+ * Android 7.x. Devices declaring a media performance class (Android 12+, class ≥ R) never are.
+ */
+internal fun isLowEndDevice(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && Build.VERSION.MEDIA_PERFORMANCE_CLASS >= Build.VERSION_CODES.R) return false
+    val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    if (power?.isPowerSaveMode == true) return true
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+    if (am.isLowRamDevice) return true
+    val memory = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+    // A "3 GB" phone reports ≈ 2.7–2.9 GiB, a "4 GB" one ≈ 3.6+.
+    if (memory.totalMem in 1 until LOW_END_RAM_BYTES) return true
+    if (Runtime.getRuntime().availableProcessors() <= 4) return true
+    return Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+}
+
+private const val LOW_END_RAM_BYTES = 3_200L * 1024 * 1024
+private const val ANALYSIS_PRIORITY = 1
+private const val ANALYSIS_PRIORITY_LIGHTWEIGHT = 4
 
 private fun Context.findLifecycleOwner(): LifecycleOwner {
     var c: Context? = this

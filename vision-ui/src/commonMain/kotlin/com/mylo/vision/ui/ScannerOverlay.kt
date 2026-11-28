@@ -38,6 +38,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -151,9 +154,14 @@ public fun ScannerOverlay(
     /** Short custom hint titles (no detail line). Ignored when null; [hint] is used instead. */
     feedbackText: ((ScanFeedback) -> String)? = null,
     hint: (ScannerStatus) -> ScanHint = ::defaultScanHint,
+    /**
+     * Cheaper drawing for low-end devices: the highlight animates at half the display rate, the scan
+     * sweep is a single line and the corner glow is dropped. Tracking and colours are unchanged.
+     */
+    reducedEffects: Boolean = false,
 ) {
     Box(modifier.fillMaxSize()) {
-        if (showDocumentHighlight) DocumentHighlight(status)
+        if (showDocumentHighlight) DocumentHighlight(status, reducedEffects)
         val detection = status.detection
         if (showDebugCorners && detection != null) DebugOutline(detection)
         if (!showStatusCapsule) return@Box
@@ -211,6 +219,9 @@ private class QuadTracker {
     var lastState = ScannerState.INITIALIZING
     var lastNs = 0L
 
+    /** Nothing drawn and nothing pending: the frame clock can stop until the status changes. */
+    val isIdle: Boolean get() = !hasTarget && alpha < 0.01f && flash < 0.01f && success < 0.02f
+
     fun update(status: ScannerStatus, nowNs: Long) {
         val d = status.detection
         if (d != null) {
@@ -262,15 +273,27 @@ private class QuadTracker {
 }
 
 @Composable
-private fun DocumentHighlight(status: ScannerStatus) {
+private fun DocumentHighlight(status: ScannerStatus, reducedEffects: Boolean) {
     val tracker = remember { QuadTracker() }
-    var frameTime by remember { mutableLongStateOf(0L) }
-    tracker.update(status, frameTime)
-    LaunchedEffect(Unit) {
-        while (true) withFrameNanos { now -> frameTime = now }
+    val latest = rememberUpdatedState(status)
+    // Read only inside the Canvas (draw phase): a display frame redraws, it never recomposes.
+    val frameTime = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(tracker, reducedEffects) {
+        var tick = 0L
+        while (true) {
+            withFrameNanos { now -> if (!reducedEffects || tick++ % 2 == 0L) frameTime.longValue = now }
+            if (tracker.isIdle) {
+                // No card and nothing fading: stop the frame clock (no redraws, no CPU) until the
+                // status changes; the new status redraws the Canvas, which resumes the animation.
+                val idleStatus = latest.value
+                snapshotFlow { latest.value }.first { it != idleStatus }
+            }
+        }
     }
     Canvas(Modifier.fillMaxSize()) {
-        val now = frameTime
+        val now = frameTime.longValue
+        val status = latest.value
+        tracker.update(status, now)
         tracker.step(status, now)
         if (tracker.alpha < 0.01f) return@Canvas
         val scale = max(size.width / tracker.frameW, size.height / tracker.frameH)
@@ -285,11 +308,11 @@ private fun DocumentHighlight(status: ScannerStatus) {
             unit * (sin(shakeT * 2f * PI.toFloat() * 7f) * along.length() * 0.025f * (1f - shakeT / 0.45f))
         } else Offset.Zero
         val p = raw.map { it + shake }
-        drawHighlight(p, tracker, now)
+        drawHighlight(p, tracker, now, reducedEffects)
     }
 }
 
-private fun DrawScope.drawHighlight(p: List<Offset>, t: QuadTracker, nowNs: Long) {
+private fun DrawScope.drawHighlight(p: List<Offset>, t: QuadTracker, nowNs: Long, reduced: Boolean) {
     val a = t.alpha
     val tint = Color(t.r, t.g, t.b)
     val minEdge = (0 until 4).minOf { (p[(it + 1) % 4] - p[it]).length() }
@@ -313,7 +336,7 @@ private fun DrawScope.drawHighlight(p: List<Offset>, t: QuadTracker, nowNs: Long
         val period = 1_700_000_000L
         val u = ((nowNs % period).toFloat() / period) * 1.3f - 0.15f
         val band = 0.22f
-        val slices = 12
+        val slices = if (reduced) 0 else 12
         for (k in 0 until slices) {
             val u0 = u - band + band * k / slices
             val u1 = u - band + band * (k + 1) / slices
@@ -328,7 +351,7 @@ private fun DrawScope.drawHighlight(p: List<Offset>, t: QuadTracker, nowNs: Long
 
     // 5. Corner brackets with glow; they tighten slightly when locked.
     val brackets = cornerBrackets(p, radius, lengthFraction = 0.17f - 0.03f * t.lock)
-    drawPath(brackets, tint.copy(alpha = 0.18f * a), style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    if (!reduced) drawPath(brackets, tint.copy(alpha = 0.18f * a), style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     drawPath(brackets, tint.copy(alpha = a), style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 
     // 6. Wrong side: a ghost card flipping over in place (AR "turn it over" demonstration) + badge.
@@ -510,24 +533,34 @@ private fun StatusGlyph(status: ScannerStatus) {
     val color = stateColor(status.state)
     val busy = status.state == ScannerState.CAPTURING || status.state == ScannerState.PROCESSING
     val stabilising = status.state == ScannerState.DOCUMENT_UNSTABLE || status.state == ScannerState.READY_TO_CAPTURE
+    if (busy) return Spinner()
     val progress by animateFloatAsState(if (status.state == ScannerState.READY_TO_CAPTURE) 1f else status.stabilityProgress, tween(160))
-    val spin by rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart))
     Canvas(Modifier.size(16.dp)) {
         val stroke = 2.2.dp.toPx()
         val inset = stroke / 2
         val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
         val topLeft = Offset(inset, inset)
         when {
-            busy -> {
-                drawArc(White.copy(alpha = 0.25f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
-                drawArc(White, spin - 90f, 100f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-            }
             stabilising -> {
                 drawArc(White.copy(alpha = 0.25f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
                 drawArc(color, -90f, 360f * progress, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
             }
             else -> drawCircle(color, size.minDimension * 0.28f)
         }
+    }
+}
+
+/** Activity spinner; its infinite animation exists only while it is shown. */
+@Composable
+private fun Spinner() {
+    val spin by rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart))
+    Canvas(Modifier.size(16.dp)) {
+        val stroke = 2.2.dp.toPx()
+        val inset = stroke / 2
+        val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+        val topLeft = Offset(inset, inset)
+        drawArc(White.copy(alpha = 0.25f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+        drawArc(White, spin - 90f, 100f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
     }
 }
 

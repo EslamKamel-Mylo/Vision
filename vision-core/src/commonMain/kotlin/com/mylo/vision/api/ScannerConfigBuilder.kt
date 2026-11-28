@@ -41,11 +41,14 @@ public class DetectionBuilder internal constructor(c: DetectionConfig) {
     public var aspectRatioTolerance: Float = c.aspectRatioTolerance
     public var minAreaRatio: Float = c.minAreaRatio
     public var refineCorners: Boolean = c.refineCorners
+    public var liveMaxCandidates: Int = c.liveMaxCandidates
+    public var liveQualityInterval: Int = c.liveQualityInterval
     private val base = c
     internal fun build() = base.copy(
         minimumConfidence = minimumConfidence, minimumClassificationConfidence = minimumClassificationConfidence,
         detectFront = detectFront, detectBack = detectBack, analysisMaxSide = analysisMaxSide,
         aspectRatioTolerance = aspectRatioTolerance, minAreaRatio = minAreaRatio, refineCorners = refineCorners,
+        liveMaxCandidates = liveMaxCandidates, liveQualityInterval = liveQualityInterval,
     )
 }
 

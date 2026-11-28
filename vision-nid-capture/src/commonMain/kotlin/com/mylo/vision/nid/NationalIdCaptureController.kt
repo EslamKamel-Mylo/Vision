@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
+import kotlin.time.TimeSource
 
 /** Platform camera behind [NationalIdCameraView]. */
 internal interface NidCameraDriver {
@@ -61,6 +62,11 @@ internal class NidCaptureListener(
 @Stable
 public class NationalIdCaptureController internal constructor(
     public val scanner: EgyptianIdScanner,
+    /**
+     * True when the live check runs in [NationalIdPerformanceMode.LIGHTWEIGHT] (chosen explicitly, or by
+     * [NationalIdPerformanceMode.AUTO] on a low-end device / in battery saver).
+     */
+    public val isLightweight: Boolean = false,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val captureLock = Mutex()
@@ -69,6 +75,11 @@ public class NationalIdCaptureController internal constructor(
     @Volatile private var session: ScanSession? = null
     @Volatile private var active: Boolean = true
     @Volatile private var closed = false
+
+    // Frame pacing (analysis thread only, except the volatile deadline).
+    private val pacing = if (isLightweight) LivePacing.LIGHTWEIGHT else LivePacing.STANDARD
+    private val clock = TimeSource.Monotonic.markNow()
+    @Volatile private var nextFrameAtNs = 0L
 
     private var side: NationalIdSide = NationalIdSide.FRONT
     private var options: NationalIdCaptureOptions = NationalIdCaptureOptions()
@@ -147,10 +158,27 @@ public class NationalIdCaptureController internal constructor(
         _torchOn.value = false
     }
 
-    /** Called on the camera's analysis thread for every frame (latest-frame strategy). */
+    /**
+     * Cheap check the camera makes *before* copying a frame: false while paused/capturing or until the
+     * frame pacing allows the next analysis. Skipped frames cost nothing but the camera's own delivery.
+     */
+    internal fun wantsFrame(): Boolean =
+        !closed && active && session != null && !captureLock.isLocked && clock.elapsedNow().inWholeNanoseconds >= nextFrameAtNs
+
+    /**
+     * Called on the camera's analysis thread (latest-frame strategy). Paces itself: after a frame that
+     * took `t`, the next one is analysed no earlier than `max(minInterval, t × (1 + restRatio))` later,
+     * so slow devices drop frames instead of saturating the CPU and starving the preview and UI.
+     */
     internal fun onFrame(frame: LumaSource) {
-        if (closed || !active || captureLock.isLocked) return
-        session?.analyzeFrame(frame)
+        if (!wantsFrame()) return
+        val start = clock.elapsedNow().inWholeNanoseconds
+        try {
+            session?.analyzeFrame(frame)
+        } finally {
+            val cost = clock.elapsedNow().inWholeNanoseconds - start
+            nextFrameAtNs = start + maxOf(pacing.minIntervalNs, (cost * (1f + pacing.restRatio)).toLong())
+        }
     }
 
     internal fun close() {
@@ -356,8 +384,8 @@ public class NationalIdCaptureController internal constructor(
     }
 
     private fun liveScanner(autoCapture: Boolean): EgyptianIdScanner = liveScanners.getOrPut(autoCapture) {
-        val c = scanner.config
-        EgyptianIdScanner.create(c.copy(autoCapture = c.autoCapture.copy(enabled = autoCapture)), scanner.backend, scanner.codec)
+        val base = if (isLightweight) scanner.config.lightweightLive() else scanner.config
+        EgyptianIdScanner.create(base.copy(autoCapture = base.autoCapture.copy(enabled = autoCapture)), scanner.backend, scanner.codec)
     }
 
     private fun captureScanner(strict: Boolean, o: NationalIdCaptureOptions): EgyptianIdScanner =
@@ -380,10 +408,21 @@ public class NationalIdCaptureController internal constructor(
  * A controller for one [NationalIdCameraView], released when it leaves the composition.
  * @param scanner share one [EgyptianIdScanner] app-wide (e.g. a DI singleton, optionally with the OpenCV
  *   backend); a default one otherwise.
+ * @param performanceMode how heavy the live card check is; [NationalIdPerformanceMode.AUTO] switches to
+ *   the lightweight mode on old / low-end devices and in battery saver.
  */
 @Composable
-public fun rememberNationalIdCaptureController(scanner: EgyptianIdScanner? = null): NationalIdCaptureController {
-    val controller = remember(scanner) { NationalIdCaptureController(scanner ?: EgyptianIdScanner.create()) }
+public fun rememberNationalIdCaptureController(
+    scanner: EgyptianIdScanner? = null,
+    performanceMode: NationalIdPerformanceMode = NationalIdPerformanceMode.AUTO,
+): NationalIdCaptureController {
+    val lowEnd = rememberIsLowEndDevice()
+    val lightweight = when (performanceMode) {
+        NationalIdPerformanceMode.AUTO -> lowEnd
+        NationalIdPerformanceMode.STANDARD -> false
+        NationalIdPerformanceMode.LIGHTWEIGHT -> true
+    }
+    val controller = remember(scanner, lightweight) { NationalIdCaptureController(scanner ?: EgyptianIdScanner.create(), lightweight) }
     DisposableEffect(controller) { onDispose { controller.close() } }
     return controller
 }
