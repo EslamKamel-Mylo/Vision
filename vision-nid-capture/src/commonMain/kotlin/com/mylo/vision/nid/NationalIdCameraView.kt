@@ -1,6 +1,7 @@
 package com.mylo.vision.nid
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -9,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.dp
 import com.mylo.vision.model.ScannerStatus
 import com.mylo.vision.ui.ScanHint
 import com.mylo.vision.ui.ScannerOverlay
@@ -25,8 +27,9 @@ import com.mylo.vision.ui.defaultScanHint
  * @param active false pauses detection and auto-capture (e.g. while the host shows "capture complete"
  *   or handles a capture); the preview keeps running and the capture/success animation finishes.
  * @param showDetectionOverlay draw the AR card highlight.
- * @param showHints show the hint capsule ("Move closer", "Glare on the card"...). Off when the host
- *   screen has its own title there; [hint] localises it.
+ * @param showHints show the hint capsule ("This is the back of your ID", "Move closer", "Glare on the
+ *   card"...); [hint] localises it and [hintsPadding] moves it below a host header (it sits at the top
+ *   of the safe area).
  * @param isPortrait UI orientation (used on iOS; Android follows the display rotation).
  *
  * Outputs (main thread):
@@ -49,6 +52,7 @@ public fun NationalIdCameraView(
     showDetectionOverlay: Boolean = true,
     showHints: Boolean = false,
     hint: (ScannerStatus) -> ScanHint = ::defaultScanHint,
+    hintsPadding: PaddingValues = PaddingValues(top = 12.dp),
     isPortrait: Boolean = true,
     onDocumentDetected: (Boolean) -> Unit = {},
     onCaptureStarted: () -> Unit = {},
@@ -86,6 +90,7 @@ public fun NationalIdCameraView(
                 showDocumentHighlight = showDetectionOverlay,
                 showStatusCapsule = showHints,
                 hint = hint,
+                statusCapsulePadding = hintsPadding,
             )
         }
     }

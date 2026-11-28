@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
@@ -145,6 +146,8 @@ public fun ScannerOverlay(
     showDocumentHighlight: Boolean = true,
     /** Show the hint capsule at the top (hide it when the host screen shows its own title/hints). */
     showStatusCapsule: Boolean = true,
+    /** Extra space around the hint capsule inside the safe area, e.g. to clear a host screen's header. */
+    statusCapsulePadding: PaddingValues = PaddingValues(top = 12.dp),
     /** Short custom hint titles (no detail line). Ignored when null; [hint] is used instead. */
     feedbackText: ((ScanFeedback) -> String)? = null,
     hint: (ScannerStatus) -> ScanHint = ::defaultScanHint,
@@ -157,7 +160,7 @@ public fun ScannerOverlay(
         val resolved = if (feedbackText != null) ScanHint(feedbackText(status.feedback), null, severityOf(status.feedback)) else hint(status)
         StatusCapsule(
             status, resolved,
-            Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp),
+            Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(statusCapsulePadding),
         )
     }
 }

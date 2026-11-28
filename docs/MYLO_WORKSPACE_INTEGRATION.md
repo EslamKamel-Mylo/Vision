@@ -45,14 +45,14 @@ Behaviour:
 Dependency (presentation module `features/nationalidcheck/presentation/build.gradle.kts`, `commonMain`):
 
 ```kotlin
-implementation("com.mylo.vision:vision-nid-capture:0.2.0")   // brings vision-ui, vision-camera, vision-core
+implementation("com.mylo.vision:vision-nid-capture:0.2.1")   // brings vision-ui, vision-camera, vision-core
 ```
 
 plus the GitHub Packages repository in `settings.gradle.kts` (see [Getting the dependency](#getting-the-dependency)).
 
 Verified: a throwaway consumer with the workspace toolchain (Gradle 9.3.1, AGP 9.1.1, Kotlin 2.3.21,
 Compose Multiplatform 1.9.0, `android.builtInKotlin=false`, `android.newDsl=false`, JVM 11) compiled the
-rewritten screen against `vision-nid-capture:0.2.0`: Android release AAR built and an
+rewritten screen against `vision-nid-capture:0.2.1`: Android release AAR built and an
 `iosSimulatorArm64` static framework linked. Not yet run on a device.
 
 ## What the app needs and what the SDK provides
@@ -105,8 +105,8 @@ The token needs `read:packages` and access to the `EslamKamel-Mylo/Vision` repos
 requires a token even for public packages). Then depend on what you need:
 
 ```kotlin
-implementation("com.mylo.vision:vision-nid-capture:0.2.0")  // drop-in NID screen with AR (brings vision-ui, vision-camera, vision-core)
-implementation("com.mylo.vision:vision-documents:0.2.0")    // facade for the other flows (brings vision-core, vision-a4)
+implementation("com.mylo.vision:vision-nid-capture:0.2.1")  // drop-in NID screen with AR (brings vision-ui, vision-camera, vision-core)
+implementation("com.mylo.vision:vision-documents:0.2.1")    // facade for the other flows (brings vision-core, vision-a4)
 ```
 
 **Releasing a new version** (SDK repo): push a tag `vX.Y.Z` — the *Publish SDK to GitHub Packages*
