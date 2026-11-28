@@ -41,11 +41,7 @@ Dependency (presentation module `features/nationalidcheck/presentation/build.gra
 implementation("com.mylo.vision:vision-nid-capture:0.1.0")   // brings vision-documents, vision-a4, vision-core
 ```
 
-plus `mavenLocal()` (or the GitHub Packages repository) in `settings.gradle.kts`. Publish with:
-
-```bash
-./gradlew :vision-core:publishToMavenLocal :vision-a4:publishToMavenLocal :vision-documents:publishToMavenLocal :vision-nid-capture:publishToMavenLocal
-```
+plus the GitHub Packages repository in `settings.gradle.kts` (see [Getting the dependency](#getting-the-dependency)).
 
 Verified: a throwaway consumer with the workspace toolchain (Gradle 9.3.1, AGP 9.1.1, Kotlin 2.3.21,
 Compose Multiplatform 1.9.0, `android.builtInKotlin=false`, `android.newDsl=false`, JVM 11) compiled the
@@ -84,16 +80,35 @@ using the SDK), `iosArm64` compiled and an `iosSimulatorArm64` framework linked.
 
 ## Getting the dependency
 
-```bash
-# in the SDK repo
-./gradlew :vision-core:publishToMavenLocal :vision-a4:publishToMavenLocal :vision-documents:publishToMavenLocal
+The SDK is published to GitHub Packages: `https://maven.pkg.github.com/EslamKamel-Mylo/Vision`
+(group `com.mylo.vision`). Add the repository next to the workspace's other GitHub Packages in
+`settings.gradle.kts` → `dependencyResolutionManagement.repositories`, with the same credentials:
+
+```kotlin
+maven("https://maven.pkg.github.com/EslamKamel-Mylo/Vision") {
+    credentials {
+        username = localProperties.getProperty("GIT_USERNAME") ?: System.getenv("GITHUB_USERNAME")
+        password = localProperties.getProperty("GIT_TOKEN") ?: System.getenv("GITHUB_TOKEN")
+    }
+    content { includeGroup("com.mylo.vision") }
+}
 ```
 
-The app then adds `mavenLocal()` and `implementation("com.mylo.vision:vision-documents:0.1.0")`
-(it brings `vision-core` and `vision-a4`). For CI, set `vision.publish.url` in the SDK's
-`gradle.properties` (e.g. a btechlabs GitHub Packages repository) and run `./gradlew publish` with
-`GIT_USERNAME`/`GIT_TOKEN` (local.properties) or `GITHUB_USERNAME`/`GITHUB_TOKEN`. The app already
-uses the same credential names for its other GitHub Packages repositories.
+The token needs `read:packages` and access to the `EslamKamel-Mylo/Vision` repository (GitHub Packages
+requires a token even for public packages). Then depend on what you need:
+
+```kotlin
+implementation("com.mylo.vision:vision-nid-capture:0.1.0")  // drop-in NID screen (brings vision-documents)
+implementation("com.mylo.vision:vision-documents:0.1.0")    // facade only (brings vision-core, vision-a4)
+```
+
+**Releasing a new version** (SDK repo): push a tag `vX.Y.Z` — the *Publish SDK to GitHub Packages*
+workflow builds on macOS (needed for the iOS artifacts) and publishes `vision-core`, `vision-a4`,
+`vision-documents` and `vision-nid-capture` as `X.Y.Z`. Running the workflow manually publishes the
+`vision.version` in `gradle.properties`. A version can be published only once.
+
+Local testing without publishing: `./gradlew :vision-core:publishToMavenLocal :vision-a4:publishToMavenLocal
+:vision-documents:publishToMavenLocal :vision-nid-capture:publishToMavenLocal` and `mavenLocal()` in the app.
 
 ## API
 
