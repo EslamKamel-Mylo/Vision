@@ -101,8 +101,18 @@ a descriptive message (what is wrong + what to do): amber for fixable quality is
 The wrong side shows a red highlight that shakes once, a ghost card flipping over and a flip badge
 ("This is the front of your ID · Turn the card over to scan the back.").
 
-Localise with `hint = { status -> ScanHint(title, detail, severityOf(status.feedback)) }`
-(`defaultScanHint` is the English default), or `showDocumentHighlight = false` to keep only the capsule.
+**Arabic and English are built in.** The hint capsule (`ScannerOverlay`, `NationalIdCameraView`) and the
+contract scanner screens (`A4ContractScannerView`, `A4CameraScreen`, `A4ReviewScreen`) follow the app's
+language: `ScannerLanguage.system()` reads the app locale on Android (per-app language included) and
+`Bundle.main.preferredLocalizations` on iOS (so Arabic appears when the app ships an Arabic
+localization). Arabic text is laid out right to left (capsule glyph on the right, mirrored contract screens,
+Arabic-Indic digits, Arabic plurals), even inside an app laid out left to right. Force a language with
+`hint = localizedScanHint(ScannerLanguage.ARABIC)` or `A4ContractScannerView(..., language = ScannerLanguage.ARABIC)`.
+`ScanError.message` / `ContractScannerError.message` stay English for logs; show `scanErrorText(error, language)` /
+`errorText(error, language)` to users.
+
+Other languages: `hint = { status -> ScanHint(title, detail, severityOf(status.feedback)) }`
+(`defaultScanHint` is the English text), or `showDocumentHighlight = false` to keep only the capsule.
 
 Testing without a camera (emulator / iOS Simulator): `SimulatedScannerView(scanner, photoBytes, onResult)`
 replays a still photo as a hand-held live feed through a real scan session and the same overlay
@@ -117,6 +127,26 @@ let vc = VisionScannerViewControllerKt.VisionScannerViewController(
 ```
 
 or without Compose: `IosCameraScanner(scanner:...)` + its `previewLayer`. See `sample-ios/`.
+
+## Scene checks: darkness, camera shake, photos of a screen
+
+The live ID scan explains *why* nothing is happening, in English or Arabic:
+
+| Situation | Hint (`ScanFeedback`) | Config (`QualityConfig`) |
+|---|---|---|
+| Camera picture too dark, even without a card in view | `TOO_DARK` | `darkFrameLuma` (40; 0 = off) |
+| Camera shaking (whole picture moving between frames; exposure changes ignored) | `TOO_SHAKY` "Hold the phone steady" | `shakeThreshold` (9; 0 = off) |
+| Card shown on a laptop / phone / tablet screen (moiré / pixel grid) | `SCREEN_DETECTED` "Use the physical card" (red) | `detectScreen`, `screenPatternThreshold` (0.5) |
+
+A screen needs two consecutive measurements before the hint shows, and auto-capture never fires on
+it. A shutter capture of a screen fails with `NationalIdCaptureFailure.SCREEN_DETECTED`
+(`NationalIdCaptureOptions.rejectScreen = false` to allow it). Each capture's `quality.screenScore`
+(0–1) and `QualityIssue.SCREEN` are reported too.
+
+The screen check is a **heuristic** tested on synthetic cards and patterns only: printed cards scored
+≤ 0.23, screen patterns ≥ 0.56 (fine pixel grids at 4 % contrast, broad moiré bands from 8 %).
+Measure `screenScore` on real captures (your cards and your users' screens) before relying on it to
+block; a screen too far away, or a very high-density display, may leave no measurable pattern.
 
 ## Low-end and old devices (national ID capture)
 

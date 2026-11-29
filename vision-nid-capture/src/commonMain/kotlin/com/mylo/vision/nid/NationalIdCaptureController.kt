@@ -13,6 +13,7 @@ import com.mylo.vision.model.DocumentDetectionResult
 import com.mylo.vision.model.DocumentQuality
 import com.mylo.vision.model.DocumentSide
 import com.mylo.vision.model.OutputFormat
+import com.mylo.vision.model.QualityIssue
 import com.mylo.vision.model.Rect
 import com.mylo.vision.model.ScanError
 import com.mylo.vision.model.ScanFeedback
@@ -91,7 +92,7 @@ public class NationalIdCaptureController internal constructor(
     internal var listener: NidCaptureListener? = null
 
     private val liveScanners = HashMap<Boolean, EgyptianIdScanner>()
-    private val captureScanners = HashMap<Triple<Boolean, Int, Int>, EgyptianIdScanner>()
+    private val captureScanners = HashMap<List<Any>, EgyptianIdScanner>()
 
     private val _status = MutableStateFlow(ScannerStatus(ScannerState.INITIALIZING))
     /** What the AR overlay shows: live detection, hint, stability, capture/success states. */
@@ -307,6 +308,8 @@ public class NationalIdCaptureController internal constructor(
                 strict -> null
                 r.error is ScanError.WrongSide ->
                     NationalIdCaptureResult.Failure(NationalIdCaptureFailure.WRONG_SIDE, r.error.message, r.detection?.side ?: DocumentSide.UNKNOWN)
+                (r.error as? ScanError.LowQuality)?.quality?.issues?.contains(QualityIssue.SCREEN) == true ->
+                    NationalIdCaptureResult.Failure(NationalIdCaptureFailure.SCREEN_DETECTED, "The card appears to be shown on a screen", r.detection?.side ?: DocumentSide.UNKNOWN)
                 r.error is ScanError.DecodeFailed ->
                     NationalIdCaptureResult.Failure(NationalIdCaptureFailure.DECODE_FAILED, r.error.message)
                 // Shutter capture with no usable outline: never block the officer, keep the whole photo.
@@ -389,12 +392,14 @@ public class NationalIdCaptureController internal constructor(
     }
 
     private fun captureScanner(strict: Boolean, o: NationalIdCaptureOptions): EgyptianIdScanner =
-        captureScanners.getOrPut(Triple(strict, o.maxOutputWidth, o.jpegQuality)) {
+        captureScanners.getOrPut(listOf(strict, o.maxOutputWidth, o.jpegQuality, o.rejectScreen)) {
             val c = scanner.config
             val output = c.output.copy(format = OutputFormat.JPEG, jpegQuality = o.jpegQuality, maxOutputWidth = o.maxOutputWidth, keepOriginal = false)
             val quality = if (strict) c.quality else c.quality.copy(
                 minimumSharpness = 0f, minimumBrightness = 0f, minimumGlare = 0f, minimumUniformity = 0f,
                 minimumResolution = 0f, requireCompleteDocument = false,
+                // The shutter is never blocked by quality, except (optionally) by a screen.
+                detectScreen = c.quality.detectScreen && o.rejectScreen,
             )
             EgyptianIdScanner.create(c.copy(output = output, quality = quality), scanner.backend, scanner.codec)
         }

@@ -66,6 +66,9 @@ public class DocumentDetector(
     private val qualityEvaluator = QualityEvaluator(config.quality)
     private var analysisBuffer: GrayImage? = null
 
+    /** The downscaled analysis image of the last [detect] call (reused buffer; valid until the next call). */
+    internal val lastAnalysisImage: GrayImage? get() = analysisBuffer
+
     public fun detect(source: LumaSource, kind: SourceKind = SourceKind.LIVE_FRAME, evaluateQuality: Boolean = true): DetectionOutcome {
         val mark = TimeSource.Monotonic.markNow()
         val det = config.detection

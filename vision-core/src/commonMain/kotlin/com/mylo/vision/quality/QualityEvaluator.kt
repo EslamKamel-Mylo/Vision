@@ -133,6 +133,12 @@ public object QualityMetrics {
         return counted.toFloat() / (cols * rows)
     }
 
+    /**
+     * Screen-recapture score of a rectified card (0–1: share of rows/columns with the same sharp periodic peak; low for print, high when shown on a
+     * screen: moiré / pixel grid). See [QualityConfig.screenPatternThreshold].
+     */
+    public fun screenPattern(card: GrayImage): Float = ScreenPattern.score(card)
+
     /** min/max of 4x3 block means: 1 = perfectly even lighting. */
     public fun illuminationUniformity(card: GrayImage, margin: Float = 0.05f): Float {
         val gx = 4; val gy = 3
@@ -244,6 +250,10 @@ public class QualityEvaluator(private val config: QualityConfig) {
         val completeness = if (preCropped) 1f else QualityMetrics.completeness(quadPx.corners, frameWidth, frameHeight, completenessMargin)
         if (config.requireCompleteDocument && completeness < 1f) issues += QualityIssue.INCOMPLETE
 
+        // A pre-cropped upload has been re-encoded/resized: no camera-vs-screen sampling to measure.
+        val screen = if (config.detectScreen && !preCropped && documentWidthPx >= config.minScreenCheckWidthPx) QualityMetrics.screenPattern(card) else 0f
+        if (screen >= config.screenPatternThreshold) issues += QualityIssue.SCREEN
+
         val resolution = (documentWidthPx / minWidthPx).coerceIn(0f, 1f)
         if (resolution < config.minimumResolution) issues += QualityIssue.LOW_RESOLUTION
 
@@ -261,6 +271,7 @@ public class QualityEvaluator(private val config: QualityConfig) {
             overallScore = overall,
             isAcceptable = issues.isEmpty(),
             issues = issues,
+            screenScore = screen,
         )
     }
 

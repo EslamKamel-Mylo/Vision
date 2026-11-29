@@ -36,6 +36,8 @@ public class AutoCaptureEngine(
     private var lostFrames = 0
     private var lastCaptureAt = Long.MIN_VALUE / 2
     private var lastDetection: DocumentDetectionResult? = null
+    /** Consecutive frames whose quality flagged a screen; the hint needs 2 to appear (no one-frame flicker). */
+    private var screenFrames = 0
 
     public var status: ScannerStatus = ScannerStatus(ScannerState.INITIALIZING)
         private set
@@ -49,18 +51,26 @@ public class AutoCaptureEngine(
         tracker.reset()
         lostFrames = 0
         lastDetection = null
+        screenFrames = 0
         status = ScannerStatus(ScannerState.SEARCHING, ScanFeedback.POINT_AT_ID)
     }
 
     /** Feeds one analysed frame. `detection == null` means nothing card-like was found. */
-    public fun onFrame(detection: DocumentDetectionResult?): Decision {
+    public fun onFrame(detection: DocumentDetectionResult?, conditions: FrameConditions = FrameConditions.UNKNOWN): Decision {
         if (status.state in BUSY_STATES) return Decision(status, false)
         if (detection == null) {
             lostFrames++
             if (lostFrames > capture.lostFrameTolerance || lastDetection == null) {
                 tracker.reset()
                 lastDetection = null
-                return emit(ScannerStatus(ScannerState.SEARCHING, ScanFeedback.POINT_AT_ID))
+                screenFrames = 0
+                // No card: say why when the scene itself is the problem.
+                val feedback = when {
+                    conditions.isDark -> ScanFeedback.TOO_DARK
+                    conditions.isShaking -> ScanFeedback.TOO_SHAKY
+                    else -> ScanFeedback.POINT_AT_ID
+                }
+                return emit(ScannerStatus(ScannerState.SEARCHING, feedback))
             }
             // Brief dropout: keep the previous state but don't advance stability.
             return Decision(status, false)
@@ -80,14 +90,22 @@ public class AutoCaptureEngine(
             return emit(ScannerStatus(ScannerState.DOCUMENT_INCOMPLETE, ScanFeedback.MOVE_INTO_FRAME, detection))
         }
         val quality = detection.quality
+        screenFrames = if (quality != null && QualityIssue.SCREEN in quality.issues) screenFrames + 1 else 0
+        if (screenFrames >= 2) {
+            tracker.reset()
+            return emit(ScannerStatus(ScannerState.LOW_QUALITY, ScanFeedback.SCREEN_DETECTED, detection))
+        }
         if (quality != null && !quality.isAcceptable) {
-            return emit(ScannerStatus(ScannerState.LOW_QUALITY, feedbackFor(quality.issues), detection, progress))
+            val issues = quality.issues - QualityIssue.SCREEN
+            // A single screen-flagged frame still blocks capture, without the (possibly flickering) hint.
+            return emit(ScannerStatus(ScannerState.LOW_QUALITY, if (issues.isEmpty()) ScanFeedback.HOLD_STILL else feedbackFor(issues), detection, progress))
         }
         if (detection.classificationConfidence < this.detection.minimumClassificationConfidence) {
             return emit(ScannerStatus(ScannerState.DOCUMENT_DETECTED, ScanFeedback.HOLD_STILL, detection, progress))
         }
         if (!tracker.isStable) {
-            return emit(ScannerStatus(ScannerState.DOCUMENT_UNSTABLE, ScanFeedback.HOLD_STILL, detection, progress))
+            val feedback = if (conditions.isShaking) ScanFeedback.TOO_SHAKY else ScanFeedback.HOLD_STILL
+            return emit(ScannerStatus(ScannerState.DOCUMENT_UNSTABLE, feedback, detection, progress))
         }
         val now = clock()
         if (!capture.enabled || now - lastCaptureAt < capture.cooldownMs) {

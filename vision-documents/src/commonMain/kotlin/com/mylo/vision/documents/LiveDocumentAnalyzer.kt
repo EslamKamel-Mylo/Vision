@@ -87,6 +87,8 @@ public class LiveDocumentAnalyzer internal constructor(
             ScanFeedback.TOO_BRIGHT -> DocumentHint.LESS_LIGHT
             ScanFeedback.REDUCE_GLARE -> DocumentHint.AVOID_GLARE
             ScanFeedback.WRONG_SIDE -> DocumentHint.WRONG_SIDE
+            ScanFeedback.TOO_SHAKY -> DocumentHint.HOLD_STEADY
+            ScanFeedback.SCREEN_DETECTED -> DocumentHint.SCREEN_DETECTED
             ScanFeedback.CAPTURING, ScanFeedback.PROCESSING, ScanFeedback.DONE -> DocumentHint.READY
             ScanFeedback.NONE -> DocumentHint.NONE
         }
@@ -142,6 +144,7 @@ public class LiveDocumentAnalyzer internal constructor(
             QualityIssue.UNEVEN_LIGHTING -> QualityProblem.UNEVEN_LIGHTING
             QualityIssue.INCOMPLETE -> QualityProblem.INCOMPLETE
             QualityIssue.LOW_RESOLUTION -> QualityProblem.LOW_RESOLUTION
+            QualityIssue.SCREEN -> QualityProblem.SCREEN
         }
 
         fun problem(i: PageQualityIssue): QualityProblem = when (i) {

@@ -117,6 +117,26 @@ class QualityAndCaptureTest {
     private fun engine(now: () -> Long = { 10_000L }, side: DocumentSide? = null) =
         AutoCaptureEngine(AutoCaptureConfig(requireStableFrames = 3), DetectionConfig(), side, now).also { it.start() }
 
+    @Test fun darkOrShakySceneWithoutCardSaysWhy() {
+        val dark = com.mylo.vision.capture.FrameConditions(15f, 0f, isDark = true, isShaking = false)
+        val shaky = com.mylo.vision.capture.FrameConditions(120f, 20f, isDark = false, isShaking = true)
+        assertEquals(ScanFeedback.TOO_DARK, engine().onFrame(null, dark).status.feedback)
+        assertEquals(ScanFeedback.TOO_SHAKY, engine().onFrame(null, shaky).status.feedback)
+        assertEquals(ScanFeedback.POINT_AT_ID, engine().onFrame(null).status.feedback)
+    }
+
+    @Test fun screenHintNeedsTwoFramesAndNeverCaptures() {
+        val e = engine()
+        val screen = detection(quality = goodQuality(setOf(QualityIssue.SCREEN)))
+        val first = e.onFrame(screen)
+        assertEquals(ScannerState.LOW_QUALITY, first.status.state)
+        assertTrue(first.status.feedback != ScanFeedback.SCREEN_DETECTED, "one frame must not show the hint")
+        val states = (0 until 8).map { e.onFrame(screen) }
+        assertTrue(states.all { it.status.feedback == ScanFeedback.SCREEN_DETECTED && !it.triggerCapture })
+        // A real card afterwards is captured normally.
+        assertTrue((0 until 8).map { e.onFrame(detection()) }.any { it.triggerCapture })
+    }
+
     @Test fun capturesOnceAfterStableFrames() {
         val e = engine()
         val states = (0 until 6).map { e.onFrame(detection()) }

@@ -1,6 +1,8 @@
 package com.mylo.vision.api
 
 import com.mylo.vision.capture.AutoCaptureEngine
+import com.mylo.vision.capture.FrameConditions
+import com.mylo.vision.capture.FrameMonitor
 import com.mylo.vision.image.GrayImage
 import com.mylo.vision.image.ImageOps
 import com.mylo.vision.image.LumaSource
@@ -49,6 +51,7 @@ public class ScanSession internal constructor(
     private val epoch = time.markNow()
     private val engine = AutoCaptureEngine(config.autoCapture, config.detection, requiredSide) { epoch.elapsedNow().inWholeMilliseconds }
     private val liveDetector = scanner.newDetector()
+    private val frameMonitor = FrameMonitor(config.quality.darkFrameLuma, config.quality.shakeThreshold)
     private val lock = Mutex()
     private var fallbackFrame: GrayImage? = null
     private var processingJob: Job? = null
@@ -73,6 +76,10 @@ public class ScanSession internal constructor(
     private val _frameStats = MutableStateFlow<FrameStats?>(null)
     public val frameStats: StateFlow<FrameStats?> = _frameStats.asStateFlow()
 
+    private val _frameConditions = MutableStateFlow(FrameConditions.UNKNOWN)
+    /** Darkness / camera shake of the latest analysed frame (also reflected in [status] feedback). */
+    public val frameConditions: StateFlow<FrameConditions> = _frameConditions.asStateFlow()
+
     public fun start() {
         if (!lock.tryLock()) return
         try {
@@ -93,7 +100,9 @@ public class ScanSession internal constructor(
             // every n-th frame and reuse the last result so hints (glare, dark...) stay current.
             frameIndex++
             val interval = config.detection.liveQualityInterval.coerceAtLeast(1)
-            val needQuality = engine.status.stabilityProgress >= 0.4f || frameIndex % interval == 0L || lastQuality == null
+            // A screen suspicion is re-measured on the next frame, so the hint needs two real measurements.
+            val screenSuspected = lastQuality?.issues?.contains(com.mylo.vision.model.QualityIssue.SCREEN) == true
+            val needQuality = engine.status.stabilityProgress >= 0.4f || frameIndex % interval == 0L || lastQuality == null || screenSuspected
             val out = liveDetector.detect(frame, SourceKind.LIVE_FRAME, evaluateQuality = needQuality)
             _frameStats.value = FrameStats(out.elapsedMs, out.analysisWidth, out.analysisHeight, out.candidatesEvaluated)
             val result = out.result?.let { r ->
@@ -101,7 +110,10 @@ public class ScanSession internal constructor(
                 else r.copy(quality = lastQuality?.let { q -> q.copy(completenessScore = if (r.isComplete) q.completenessScore else 0f) })
             }
             if (result == null) lastQuality = null
-            val decision = engine.onFrame(result)
+            val conditions = liveDetector.lastAnalysisImage
+                ?.let { frameMonitor.update(it, epoch.elapsedNow().inWholeMilliseconds) } ?: FrameConditions.UNKNOWN
+            _frameConditions.value = conditions
+            val decision = engine.onFrame(result, conditions)
             _detections.tryEmit(result)
             _status.value = decision.status
             if (decision.triggerCapture) {
@@ -152,6 +164,7 @@ public class ScanSession internal constructor(
         scope.launch {
             lock.withLock {
                 fallbackFrame = null
+                frameMonitor.reset()
                 engine.reset(); _status.value = engine.status
                 _results.resetReplayCache()
             }

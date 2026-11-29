@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,6 +55,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mylo.vision.a4.api.A4ContractScanner
@@ -68,6 +71,7 @@ import com.mylo.vision.a4.model.ScannedContract
 import com.mylo.vision.a4.model.ScannedPage
 import com.mylo.vision.cv.KotlinVisionBackend
 import com.mylo.vision.cv.VisionBackend
+import com.mylo.vision.i18n.ScannerLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,6 +93,8 @@ private val Scrim = Color(0x99000000)
  * @param onContractCompleted the finished contract. Its page images stay readable until you call
  *   `contract.release()`; export or copy them first.
  * @param onCancel the user closed the scanner; the session was discarded.
+ * @param language texts (Arabic or English); follows the app's language by default. Arabic lays the
+ *   screens out right to left.
  */
 @Composable
 public fun A4ContractScannerView(
@@ -101,11 +107,12 @@ public fun A4ContractScannerView(
     modifier: Modifier = Modifier,
     backend: VisionBackend = KotlinVisionBackend,
     cameraOptions: A4CameraOptions = A4CameraOptions(),
+    language: ScannerLanguage = ScannerLanguage.system(),
 ) {
     val scope = rememberCoroutineScope()
     val scanner = remember(config, backend) { A4ContractScanner.create(config, scope, backend) }
     DisposableEffect(scanner) { onDispose { scanner.close() } }
-    A4ContractScannerView(scanner, onStateChanged, onPageCaptured, onContractCompleted, onError, onCancel, modifier, cameraOptions)
+    A4ContractScannerView(scanner, onStateChanged, onPageCaptured, onContractCompleted, onError, onCancel, modifier, cameraOptions, language)
 }
 
 /** Same as above with a scanner you created (e.g. to observe its flows elsewhere). */
@@ -119,7 +126,8 @@ public fun A4ContractScannerView(
     onCancel: () -> Unit = {},
     modifier: Modifier = Modifier,
     cameraOptions: A4CameraOptions = A4CameraOptions(),
-) {
+    language: ScannerLanguage = ScannerLanguage.system(),
+): Unit = WithLanguageDirection(language) {
     var reviewing by remember { mutableStateOf(false) }
     var finishing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -155,6 +163,7 @@ public fun A4ContractScannerView(
                 onRetake = { id -> scanner.retakePage(id); reviewing = false },
                 onFinish = { finish() },
                 onCancel = { scanner.cancelSession(); onCancel() },
+                language = language,
             )
         } else {
             A4CameraScreen(
@@ -163,6 +172,7 @@ public fun A4ContractScannerView(
                 onReview = { reviewing = true },
                 onCancel = { scanner.cancelSession(); onCancel() },
                 onError = errorCb,
+                language = language,
             )
         }
         if (finishing) {
@@ -180,7 +190,9 @@ public fun A4CameraScreen(
     modifier: Modifier = Modifier,
     cameraOptions: A4CameraOptions = A4CameraOptions(),
     onError: (ContractScannerError) -> Unit = {},
-) {
+    language: ScannerLanguage = ScannerLanguage.system(),
+): Unit = WithLanguageDirection(language) {
+    val strings = remember(language) { A4Strings(language) }
     val status by scanner.status.collectAsState()
     val detection by scanner.detection.collectAsState()
     val pages by scanner.pages.collectAsState()
@@ -190,11 +202,11 @@ public fun A4CameraScreen(
     val noTorch = remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
     var cameraError by remember { mutableStateOf<ContractScannerError?>(null) }
     // A rejected capture must be readable: keep its reason on screen for a few seconds.
-    var rejection by remember { mutableStateOf<String?>(null) }
+    var rejection by remember { mutableStateOf<ContractScannerError?>(null) }
     LaunchedEffect(scanner) {
         scanner.events.collect { e ->
             if (e is A4ScannerEvent.CaptureRejected) {
-                rejection = e.error.message
+                rejection = e.error
                 kotlinx.coroutines.delay(3000)
                 rejection = null
             }
@@ -223,14 +235,11 @@ public fun A4CameraScreen(
             Modifier.fillMaxWidth().statusBarsPadding().background(Scrim).padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onCancel) { Text("Cancel", color = Color.White) }
+            TextButton(onClick = onCancel) { Text(strings.cancel, color = Color.White) }
             Spacer(Modifier.weight(1f))
             Text(
-                when {
-                    retake != null -> "Retaking page ${pages.indexOfFirst { it.id == retake } + 1}"
-                    pending > 0 -> "Pages: ${pages.size} (+$pending processing)"
-                    else -> "Pages: ${pages.size}"
-                },
+                if (retake != null) strings.retaking(pages.indexOfFirst { it.id == retake } + 1)
+                else strings.pagesCounter(pages.size, pending),
                 color = Color.White, fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.weight(1f))
@@ -238,7 +247,7 @@ public fun A4CameraScreen(
             val torchAvailable by (c?.torchAvailable ?: noTorch).collectAsState()
             val torchOn by (c?.torchOn ?: noTorch).collectAsState()
             TextButton(onClick = { c?.setTorch(!torchOn) }, enabled = torchAvailable) {
-                Text(if (torchOn) "Flash on" else "Flash off", color = if (torchAvailable) Color.White else Color.Gray)
+                Text(if (torchOn) strings.flashOn else strings.flashOff, color = if (torchAvailable) Color.White else Color.Gray)
             }
         }
 
@@ -247,7 +256,7 @@ public fun A4CameraScreen(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Scrim).navigationBarsPadding().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val message = cameraError?.message ?: rejection ?: guidance(status)
+            val message = (cameraError ?: rejection)?.let(strings::error) ?: strings.guidance(status)
             Text(message, color = Color.White, fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
@@ -258,7 +267,7 @@ public fun A4CameraScreen(
             )
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                LastPageThumb(pages.lastOrNull(), pages.size, Modifier.size(56.dp, 72.dp).clickable(enabled = pages.isNotEmpty(), onClick = onReview))
+                LastPageThumb(pages.lastOrNull(), pages.size, strings, Modifier.size(56.dp, 72.dp).clickable(enabled = pages.isNotEmpty(), onClick = onReview))
                 val busy = status.state == ContractScannerState.CAPTURING || status.state == ContractScannerState.PROCESSING
                 if (scanner.config.allowManualCapture) {
                     Box(
@@ -270,18 +279,18 @@ public fun A4CameraScreen(
                 Button(
                     onClick = onReview, enabled = pages.isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(containerColor = Accent),
-                ) { Text("Review") }
+                ) { Text(strings.review) }
             }
         }
     }
 }
 
 @Composable
-private fun LastPageThumb(page: ScannedPage?, count: Int, modifier: Modifier) {
+private fun LastPageThumb(page: ScannedPage?, count: Int, strings: A4Strings, modifier: Modifier) {
     Box(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0x33FFFFFF)), contentAlignment = Alignment.Center) {
         val bmp = remember(page?.id, page?.thumbnail) { page?.let { decodeImageBitmap(it.thumbnail, 256) } }
-        if (bmp != null) Image(bmp, contentDescription = "Last page", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        if (count > 0) Text("$count", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomEnd).background(Accent, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp))
+        if (bmp != null) Image(bmp, contentDescription = strings.lastPage, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (count > 0) Text(strings.number(count), color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomEnd).background(Accent, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp))
     }
 }
 
@@ -310,27 +319,18 @@ public fun DetectionOverlay(detection: A4DetectionResult?, status: ContractScann
     }
 }
 
-/** User-facing guidance for a status (English). */
-public fun guidance(status: ContractScannerStatus): String = when (status.state) {
-    ContractScannerState.INITIALIZING -> "Starting camera…"
-    ContractScannerState.CAPTURING -> "Capturing…"
-    ContractScannerState.PROCESSING -> "Processing page…"
-    ContractScannerState.PAGE_CAPTURED -> "Page captured. Place the next page."
-    ContractScannerState.READY_TO_CAPTURE -> "Hold still…"
-    ContractScannerState.ERROR -> "Scanner error"
-    else -> when (status.hint) {
-        ScanHint.POINT_AT_PAGE, ScanHint.NONE -> "Point the camera at an A4 page"
-        ScanHint.MOVE_CLOSER -> "Move closer to the page"
-        ScanHint.SHOW_WHOLE_PAGE -> "Show the whole page, including all four corners"
-        ScanHint.HOLD_STILL -> "Hold still"
-        ScanHint.IMPROVE_FOCUS -> "Hold steady so the text is sharp"
-        ScanHint.MORE_LIGHT -> "More light needed"
-        ScanHint.LESS_LIGHT -> "Too bright: reduce the light"
-        ScanHint.AVOID_GLARE -> "Glare on the page: tilt the phone slightly"
-        ScanHint.AVOID_SHADOW -> "Shadow on the page: change the angle or light"
-        ScanHint.NEXT_PAGE -> "Page captured. Turn to the next page."
-        ScanHint.MAX_PAGES_REACHED -> "Maximum number of pages reached"
-    }
+/** User-facing guidance for a status in [language] (English by default). */
+public fun guidance(status: ContractScannerStatus, language: ScannerLanguage = ScannerLanguage.ENGLISH): String =
+    A4Strings(language).guidance(status)
+
+/** User-facing text for a scanner error in [language] ([ContractScannerError.message] is English). */
+public fun errorText(error: ContractScannerError, language: ScannerLanguage): String = A4Strings(language).error(error)
+
+/** Lays [content] out right to left for an RTL [language], otherwise keeps the host's direction. */
+@Composable
+private fun WithLanguageDirection(language: ScannerLanguage, content: @Composable () -> Unit) {
+    val direction = if (language.isRightToLeft) LayoutDirection.Rtl else LocalLayoutDirection.current
+    CompositionLocalProvider(LocalLayoutDirection provides direction, content = content)
 }
 
 /** Review screen: thumbnails, large preview, delete, retake, rotate, reorder, add more, finish. */
@@ -342,7 +342,9 @@ public fun A4ReviewScreen(
     onFinish: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
-) {
+    language: ScannerLanguage = ScannerLanguage.system(),
+): Unit = WithLanguageDirection(language) {
+    val strings = remember(language) { A4Strings(language) }
     val pages by scanner.pages.collectAsState()
     var selectedId by remember { mutableStateOf<String?>(null) }
     val selectedIndex = pages.indexOfFirst { it.id == selectedId }.let { if (it < 0) pages.lastIndex else it }
@@ -354,17 +356,17 @@ public fun A4ReviewScreen(
     Column(modifier.fillMaxSize().background(Color(0xFF121212)).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { if (confirmCancel) onCancel() else confirmCancel = true }) {
-                Text(if (confirmCancel) "Tap again to discard" else "Discard", color = if (confirmCancel) Warn else Color.White)
+                Text(if (confirmCancel) strings.tapAgainToDiscard else strings.discard, color = if (confirmCancel) Warn else Color.White)
             }
             Spacer(Modifier.weight(1f))
-            Text("${pages.size} page${if (pages.size == 1) "" else "s"}", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text(strings.pageCount(pages.size), color = Color.White, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
-            Button(onClick = onFinish, enabled = pages.isNotEmpty() && !busy, colors = ButtonDefaults.buttonColors(containerColor = Ok)) { Text("Finish") }
+            Button(onClick = onFinish, enabled = pages.isNotEmpty() && !busy, colors = ButtonDefaults.buttonColors(containerColor = Ok)) { Text(strings.finish) }
         }
         // Large preview of the selected page (decoded downsampled, off the main thread).
         Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
             if (selected == null) {
-                Text("No pages yet", color = Color.Gray)
+                Text(strings.noPagesYet, color = Color.Gray)
             } else {
                 BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     val maxSide = 1600
@@ -373,24 +375,24 @@ public fun A4ReviewScreen(
                         value = withContext(Dispatchers.Default) { runCatching { decodeImageBitmap(selected.image, maxSide) }.getOrNull() } ?: value
                     }
                     bmp?.let {
-                        Image(it, contentDescription = "Page ${selectedIndex + 1}", contentScale = ContentScale.Fit,
+                        Image(it, contentDescription = strings.page(selectedIndex + 1), contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize().aspectRatio(selected.width.toFloat() / selected.height, matchHeightConstraintsFirst = true))
                     }
-                    if (selected.isUncropped) Text("Not cropped: no page outline was found", color = Warn, modifier = Modifier.align(Alignment.TopCenter).background(Scrim).padding(6.dp))
-                    else if (!selected.quality.isAcceptable) Text("Quality: ${selected.quality.issues.joinToString { it.name.lowercase().replace('_', ' ') }}", color = Warn, modifier = Modifier.align(Alignment.TopCenter).background(Scrim).padding(6.dp))
+                    if (selected.isUncropped) Text(strings.notCropped, color = Warn, modifier = Modifier.align(Alignment.TopCenter).background(Scrim).padding(6.dp))
+                    else if (!selected.quality.isAcceptable) Text(strings.quality(selected.quality.issues), color = Warn, modifier = Modifier.align(Alignment.TopCenter).background(Scrim).padding(6.dp))
                 }
             }
         }
         if (selected != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                OutlinedButton(onClick = { scanner.movePage(selected.id, selectedIndex - 1) }, enabled = selectedIndex > 0 && !busy) { Text("◀") }
+                OutlinedButton(onClick = { scanner.movePage(selected.id, selectedIndex - 1) }, enabled = selectedIndex > 0 && !busy) { Text(if (language.isRightToLeft) "▶" else "◀") }
                 OutlinedButton(onClick = {
                     busy = true
                     scope.launch { runCatching { scanner.rotatePage(selected.id, 90) }; busy = false }
-                }, enabled = !busy) { Text("Rotate") }
-                OutlinedButton(onClick = { onRetake(selected.id) }, enabled = !busy) { Text("Retake") }
-                OutlinedButton(onClick = { scanner.removePage(selected.id); selectedId = null }, enabled = !busy) { Text("Delete", color = Color(0xFFE57373)) }
-                OutlinedButton(onClick = { scanner.movePage(selected.id, selectedIndex + 1) }, enabled = selectedIndex < pages.lastIndex && !busy) { Text("▶") }
+                }, enabled = !busy) { Text(strings.rotate) }
+                OutlinedButton(onClick = { onRetake(selected.id) }, enabled = !busy) { Text(strings.retake) }
+                OutlinedButton(onClick = { scanner.removePage(selected.id); selectedId = null }, enabled = !busy) { Text(strings.delete, color = Color(0xFFE57373)) }
+                OutlinedButton(onClick = { scanner.movePage(selected.id, selectedIndex + 1) }, enabled = selectedIndex < pages.lastIndex && !busy) { Text(if (language.isRightToLeft) "◀" else "▶") }
             }
         }
         LazyRow(Modifier.fillMaxWidth().height(120.dp).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -398,14 +400,14 @@ public fun A4ReviewScreen(
                 val bmp = remember(p.id, p.thumbnail) { decodeImageBitmap(p.thumbnail, 256) }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(72.dp).clickable { selectedId = p.id }) {
                     Box(Modifier.size(72.dp, 90.dp).clip(RoundedCornerShape(4.dp)).border(if (i == selectedIndex) 3.dp else 1.dp, if (i == selectedIndex) Accent else Color.Gray, RoundedCornerShape(4.dp))) {
-                        bmp?.let { Image(it, contentDescription = "Page ${i + 1}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+                        bmp?.let { Image(it, contentDescription = strings.page(i + 1), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
                     }
-                    Text("${i + 1}", color = Color.White, fontSize = 12.sp)
+                    Text(strings.number(i + 1), color = Color.White, fontSize = 12.sp)
                 }
             }
             item {
                 Box(Modifier.size(72.dp, 90.dp).clip(RoundedCornerShape(4.dp)).border(1.dp, Color.Gray, RoundedCornerShape(4.dp)).clickable(onClick = onAddMore), contentAlignment = Alignment.Center) {
-                    Text("+ Add", color = Color.White)
+                    Text(strings.add, color = Color.White)
                 }
             }
         }

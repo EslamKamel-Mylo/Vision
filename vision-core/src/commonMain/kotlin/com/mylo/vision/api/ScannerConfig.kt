@@ -87,6 +87,26 @@ public data class QualityConfig(
      * [minDocumentWidthPx].
      */
     val minLiveDocumentWidthFraction: Float = 0.45f,
+    /**
+     * Flag cards photographed from a screen (laptop, phone, tablet) by the regular moiré / pixel-grid
+     * pattern screens leave in camera images ([QualityIssue.SCREEN]). Heuristic: calibrate
+     * [screenPatternThreshold] on your own captures (`DocumentQuality.screenScore`).
+     */
+    val detectScreen: Boolean = true,
+    /** Share of card rows/columns (0–1) carrying the same sharp periodic peak from which the card counts as shown on a screen. */
+    val screenPatternThreshold: Float = 0.5f,
+    /** Cards narrower than this (source px) are too small to resolve a screen pattern: not checked. */
+    val minScreenCheckWidthPx: Int = 300,
+    /**
+     * Live frames without a card: a mean frame luminance below this shows "too dark" instead of
+     * "point the camera at your ID". 0 disables.
+     */
+    val darkFrameLuma: Float = 40f,
+    /**
+     * Live frames: global frame-to-frame change (mean |Δluma| on a coarse thumbnail, per 33 ms,
+     * exposure changes removed) above which the camera counts as shaking. 0 disables.
+     */
+    val shakeThreshold: Float = 9f,
 )
 
 public data class AutoCaptureConfig(

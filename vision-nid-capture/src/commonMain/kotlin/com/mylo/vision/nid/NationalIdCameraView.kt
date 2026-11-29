@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.mylo.vision.model.ScannerStatus
 import com.mylo.vision.ui.ScanHint
 import com.mylo.vision.ui.ScannerOverlay
-import com.mylo.vision.ui.defaultScanHint
+import com.mylo.vision.ui.localizedScanHint
 
 /**
  * Camera preview for one national ID capture step with the SDK's AR overlay (the card is highlighted
@@ -28,7 +28,8 @@ import com.mylo.vision.ui.defaultScanHint
  *   or handles a capture); the preview keeps running and the capture/success animation finishes.
  * @param showDetectionOverlay draw the AR card highlight.
  * @param showHints show the hint capsule ("This is the back of your ID", "Move closer", "Glare on the
- *   card"...); [hint] localises it and [hintsPadding] moves it below a host header (it sits at the top
+ *   card"...), in Arabic or English following the app's language; [hint] overrides it (e.g.
+ *   `localizedScanHint(ScannerLanguage.ARABIC)` to force Arabic, or your own texts) and [hintsPadding] moves it below a host header (it sits at the top
  *   of the safe area).
  * @param isPortrait UI orientation (used on iOS; Android follows the display rotation).
  *
@@ -51,7 +52,7 @@ public fun NationalIdCameraView(
     active: Boolean = true,
     showDetectionOverlay: Boolean = true,
     showHints: Boolean = false,
-    hint: (ScannerStatus) -> ScanHint = ::defaultScanHint,
+    hint: (ScannerStatus) -> ScanHint = localizedScanHint(),
     hintsPadding: PaddingValues = PaddingValues(top = 12.dp),
     isPortrait: Boolean = true,
     onDocumentDetected: (Boolean) -> Unit = {},

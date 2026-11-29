@@ -31,9 +31,15 @@ public data class DocumentQuality(
     val overallScore: Float,
     val isAcceptable: Boolean,
     val issues: Set<QualityIssue>,
+    /** Strength of the screen pattern (moiré / pixel grid) measured on the card; see [QualityMetrics.screenPattern]. */
+    val screenScore: Float = 0f,
 )
 
-public enum class QualityIssue { BLURRY, TOO_DARK, TOO_BRIGHT, LOW_CONTRAST, GLARE, UNEVEN_LIGHTING, INCOMPLETE, LOW_RESOLUTION }
+public enum class QualityIssue {
+    BLURRY, TOO_DARK, TOO_BRIGHT, LOW_CONTRAST, GLARE, UNEVEN_LIGHTING, INCOMPLETE, LOW_RESOLUTION,
+    /** The card appears to be photographed from a screen (moiré / pixel-grid pattern). */
+    SCREEN,
+}
 
 /**
  * Result of analysing one frame/image.
@@ -136,6 +142,10 @@ public enum class ScanFeedback {
     TOO_BRIGHT,
     REDUCE_GLARE,
     WRONG_SIDE,
+    /** The camera is moving too much for a sharp image (shake / motion blur). */
+    TOO_SHAKY,
+    /** The card looks like it is shown on a screen (laptop, phone, tablet), not a physical card. */
+    SCREEN_DETECTED,
     CAPTURING,
     PROCESSING,
     DONE,

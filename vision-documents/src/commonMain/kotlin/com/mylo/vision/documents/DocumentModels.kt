@@ -32,10 +32,14 @@ public enum class DocumentHint {
     NEXT_PAGE,
     /** Ready / capturing: keep still. */
     READY,
+    /** The camera is shaking too much for a sharp image. */
+    HOLD_STEADY,
+    /** National ID: the card is shown on a screen, not the physical card. */
+    SCREEN_DETECTED,
 }
 
 /** Quality problems, unified across ID cards and A4 pages. */
-public enum class QualityProblem { BLURRY, TOO_DARK, TOO_BRIGHT, LOW_CONTRAST, GLARE, SHADOW, UNEVEN_LIGHTING, INCOMPLETE, LOW_RESOLUTION }
+public enum class QualityProblem { BLURRY, TOO_DARK, TOO_BRIGHT, LOW_CONTRAST, GLARE, SHADOW, UNEVEN_LIGHTING, INCOMPLETE, LOW_RESOLUTION, SCREEN }
 
 /**
  * Result of analysing one live camera frame.

@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -50,7 +51,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -58,14 +61,22 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mylo.vision.model.DocumentDetectionResult
+import com.mylo.vision.i18n.ScannerLanguage
 import com.mylo.vision.model.DocumentSide
+import com.mylo.vision.model.QualityIssue
+import com.mylo.vision.model.ScanError
 import com.mylo.vision.model.ScanFeedback
 import com.mylo.vision.model.ScannerState
 import com.mylo.vision.model.ScannerStatus
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
@@ -81,52 +92,119 @@ public data class ScanHint(val title: String, val detail: String? = null, val se
 
 /** Severity of a [ScanFeedback]; drives the colour of the AR highlight and the hint. */
 public fun severityOf(feedback: ScanFeedback): HintSeverity = when (feedback) {
-    ScanFeedback.WRONG_SIDE, ScanFeedback.FAILED -> HintSeverity.ERROR
+    ScanFeedback.WRONG_SIDE, ScanFeedback.FAILED, ScanFeedback.SCREEN_DETECTED -> HintSeverity.ERROR
     ScanFeedback.MOVE_INTO_FRAME, ScanFeedback.MOVE_CLOSER, ScanFeedback.TOO_BLURRY, ScanFeedback.TOO_DARK,
-    ScanFeedback.TOO_BRIGHT, ScanFeedback.REDUCE_GLARE -> HintSeverity.WARNING
+    ScanFeedback.TOO_BRIGHT, ScanFeedback.REDUCE_GLARE, ScanFeedback.TOO_SHAKY -> HintSeverity.WARNING
     else -> HintSeverity.INFO
 }
 
 /**
  * Default English hints: what is wrong and what to do about it. For the wrong side the message names
- * the side that is in view and the one needed. Pass your own (localized) mapping to [ScannerOverlay].
+ * the side that is in view and the one needed. See [localizedScanHint] for the app's language (Arabic or
+ * English), or pass your own mapping to [ScannerOverlay].
  */
-public fun defaultScanHint(status: ScannerStatus): ScanHint {
+public fun defaultScanHint(status: ScannerStatus): ScanHint = scanHint(status, ScannerLanguage.ENGLISH)
+
+/** Short English hint titles (see [defaultScanHint] for the descriptive version). */
+public fun defaultFeedbackText(feedback: ScanFeedback): String = feedbackText(feedback, ScannerLanguage.ENGLISH)
+
+/**
+ * Hints in the app's current language ([ScannerLanguage.system]) or the given [language]. The default
+ * hint mapping of [ScannerOverlay] and `NationalIdCameraView`; pass `localizedScanHint(ScannerLanguage.ARABIC)`
+ * to force Arabic.
+ */
+@Composable
+public fun localizedScanHint(language: ScannerLanguage = ScannerLanguage.system()): (ScannerStatus) -> ScanHint =
+    remember(language) { { status: ScannerStatus -> scanHint(status, language) } }
+
+/** The descriptive hint for [status] in [language]. */
+public fun scanHint(status: ScannerStatus, language: ScannerLanguage): ScanHint {
     val severity = severityOf(status.feedback)
+    val ar = language == ScannerLanguage.ARABIC
+    fun hint(en: String, enDetail: String?, arTitle: String, arDetail: String?) =
+        if (ar) ScanHint(arTitle, arDetail, severity) else ScanHint(en, enDetail, severity)
     return when (status.feedback) {
         ScanFeedback.WRONG_SIDE -> when (status.detection?.side) {
-            DocumentSide.FRONT -> ScanHint("This is the front of your ID", "Turn the card over to scan the back.", severity)
-            DocumentSide.BACK -> ScanHint("This is the back of your ID", "Turn the card over to scan the front.", severity)
-            else -> ScanHint("Wrong side of the card", "Turn the card over to scan the other side.", severity)
+            DocumentSide.FRONT -> hint("This is the front of your ID", "Turn the card over to scan the back.",
+                "هذا وجه البطاقة", "اقلب البطاقة لتصوير ظهرها.")
+            DocumentSide.BACK -> hint("This is the back of your ID", "Turn the card over to scan the front.",
+                "هذا ظهر البطاقة", "اقلب البطاقة لتصوير وجهها.")
+            else -> hint("Wrong side of the card", "Turn the card over to scan the other side.",
+                "هذه ليست الجهة المطلوبة", "اقلب البطاقة لتصوير الجهة الأخرى.")
         }
-        ScanFeedback.MOVE_INTO_FRAME -> ScanHint("Part of the card is cut off", "Keep all four corners inside the screen.", severity)
-        ScanFeedback.MOVE_CLOSER -> ScanHint("Move closer", "The card should fill more of the screen.", severity)
-        ScanFeedback.TOO_BLURRY -> ScanHint("The card is blurry", "Hold steady, or move back a little so the camera can focus.", severity)
-        ScanFeedback.TOO_DARK -> ScanHint("Too dark", "Move somewhere brighter.", severity)
-        ScanFeedback.TOO_BRIGHT -> ScanHint("Too bright", "Keep direct light off the card.", severity)
-        ScanFeedback.REDUCE_GLARE -> ScanHint("Glare on the card", "Tilt the card slightly away from the light.", severity)
-        ScanFeedback.FAILED -> ScanHint("Couldn't scan the card", status.error?.message, severity)
-        else -> ScanHint(defaultFeedbackText(status.feedback), null, severity)
+        ScanFeedback.MOVE_INTO_FRAME -> hint("Part of the card is cut off", "Keep all four corners inside the screen.",
+            "جزء من البطاقة خارج الشاشة", "اجعل الأركان الأربعة داخل الشاشة.")
+        ScanFeedback.MOVE_CLOSER -> hint("Move closer", "The card should fill more of the screen.",
+            "اقترب أكثر", "يجب أن تملأ البطاقة مساحة أكبر من الشاشة.")
+        ScanFeedback.TOO_BLURRY -> hint("The card is blurry", "Hold steady, or move back a little so the camera can focus.",
+            "البطاقة غير واضحة", "ثبّت الهاتف، أو ابتعد قليلًا حتى تتمكن الكاميرا من التركيز.")
+        ScanFeedback.TOO_DARK -> hint("Too dark", "Move somewhere brighter, or turn on the flash.",
+            "الإضاءة ضعيفة", "انتقل إلى مكان أكثر إضاءة، أو شغّل الفلاش.")
+        ScanFeedback.TOO_SHAKY -> hint("Hold the phone steady", "The camera is moving too much for a sharp picture.",
+            "ثبّت الهاتف", "الكاميرا تتحرك كثيرًا ولا يمكن التقاط صورة واضحة.")
+        ScanFeedback.SCREEN_DETECTED -> hint("Use the physical card", "Photos of a card on a screen can't be accepted.",
+            "استخدم البطاقة الأصلية", "لا يمكن قبول صورة البطاقة من شاشة.")
+        ScanFeedback.TOO_BRIGHT -> hint("Too bright", "Keep direct light off the card.",
+            "الإضاءة قوية جدًا", "أبعد الضوء المباشر عن البطاقة.")
+        ScanFeedback.REDUCE_GLARE -> hint("Glare on the card", "Tilt the card slightly away from the light.",
+            "انعكاس ضوء على البطاقة", "أمِل البطاقة قليلًا بعيدًا عن الضوء.")
+        ScanFeedback.FAILED -> hint("Couldn't scan the card", status.error?.message,
+            "تعذّر تصوير البطاقة", status.error?.let { scanErrorText(it, language) })
+        else -> ScanHint(feedbackText(status.feedback, language), null, severity)
     }
 }
 
-/** Short English hint titles (see [defaultScanHint] for the descriptive version). */
-public fun defaultFeedbackText(feedback: ScanFeedback): String = when (feedback) {
-    ScanFeedback.NONE -> ""
-    ScanFeedback.POINT_AT_ID -> "Point the camera at your ID"
-    ScanFeedback.MOVE_CLOSER -> "Move closer"
-    ScanFeedback.MOVE_INTO_FRAME -> "Fit the whole card in view"
-    ScanFeedback.HOLD_STILL -> "Hold still"
-    ScanFeedback.TOO_BLURRY -> "Hold steady"
-    ScanFeedback.TOO_DARK -> "More light needed"
-    ScanFeedback.TOO_BRIGHT -> "Too bright"
-    ScanFeedback.REDUCE_GLARE -> "Tilt to reduce glare"
-    ScanFeedback.WRONG_SIDE -> "Wrong side of the card"
-    ScanFeedback.CAPTURING -> "Capturing"
-    ScanFeedback.PROCESSING -> "Processing"
-    ScanFeedback.DONE -> "Done"
-    ScanFeedback.FAILED -> "Something went wrong"
-}
+/** Short hint title for [feedback] in [language]. */
+public fun feedbackText(feedback: ScanFeedback, language: ScannerLanguage): String =
+    if (language == ScannerLanguage.ARABIC) when (feedback) {
+        ScanFeedback.NONE -> ""
+        ScanFeedback.POINT_AT_ID -> "وجّه الكاميرا نحو البطاقة الشخصية"
+        ScanFeedback.MOVE_CLOSER -> "اقترب أكثر"
+        ScanFeedback.MOVE_INTO_FRAME -> "اجعل البطاقة كاملة داخل الشاشة"
+        ScanFeedback.HOLD_STILL -> "ثبّت الهاتف"
+        ScanFeedback.TOO_BLURRY -> "ثبّت الهاتف"
+        ScanFeedback.TOO_DARK -> "يلزم ضوء أكثر"
+        ScanFeedback.TOO_BRIGHT -> "الإضاءة قوية جدًا"
+        ScanFeedback.REDUCE_GLARE -> "أمِل البطاقة لتقليل الانعكاس"
+        ScanFeedback.WRONG_SIDE -> "هذه ليست الجهة المطلوبة"
+        ScanFeedback.TOO_SHAKY -> "ثبّت الهاتف"
+        ScanFeedback.SCREEN_DETECTED -> "استخدم البطاقة الأصلية"
+        ScanFeedback.CAPTURING -> "جارٍ التصوير"
+        ScanFeedback.PROCESSING -> "جارٍ المعالجة"
+        ScanFeedback.DONE -> "تم"
+        ScanFeedback.FAILED -> "حدث خطأ ما"
+    } else when (feedback) {
+        ScanFeedback.NONE -> ""
+        ScanFeedback.POINT_AT_ID -> "Point the camera at your ID"
+        ScanFeedback.MOVE_CLOSER -> "Move closer"
+        ScanFeedback.MOVE_INTO_FRAME -> "Fit the whole card in view"
+        ScanFeedback.HOLD_STILL -> "Hold still"
+        ScanFeedback.TOO_BLURRY -> "Hold steady"
+        ScanFeedback.TOO_DARK -> "More light needed"
+        ScanFeedback.TOO_BRIGHT -> "Too bright"
+        ScanFeedback.REDUCE_GLARE -> "Tilt to reduce glare"
+        ScanFeedback.WRONG_SIDE -> "Wrong side of the card"
+        ScanFeedback.TOO_SHAKY -> "Hold the phone steady"
+        ScanFeedback.SCREEN_DETECTED -> "Use the physical card"
+        ScanFeedback.CAPTURING -> "Capturing"
+        ScanFeedback.PROCESSING -> "Processing"
+        ScanFeedback.DONE -> "Done"
+        ScanFeedback.FAILED -> "Something went wrong"
+    }
+
+/** A user-facing message for [error] ([ScanError.message] stays English, for logs). */
+public fun scanErrorText(error: ScanError, language: ScannerLanguage): String =
+    if (language != ScannerLanguage.ARABIC) error.message else when (error) {
+        ScanError.NoDocumentFound -> "لم يتم العثور على بطاقة رقم قومي في الصورة."
+        ScanError.DocumentIncomplete -> "البطاقة ليست ظاهرة بالكامل."
+        is ScanError.LowQuality -> if (QualityIssue.SCREEN in error.quality.issues) "لا يمكن قبول صورة البطاقة من شاشة." else "جودة الصورة منخفضة."
+        ScanError.WrongSide -> "الجهة الظاهرة لا تطابق الجهة المطلوبة."
+        is ScanError.DecodeFailed -> "تعذّرت قراءة الصورة."
+        is ScanError.CaptureFailed -> "تعذّر التقاط الصورة."
+        is ScanError.CameraUnavailable -> "الكاميرا غير متاحة."
+        ScanError.PermissionDenied -> "لم يتم السماح باستخدام الكاميرا."
+        is ScanError.Internal -> "حدث خطأ غير متوقع."
+    }
 
 /**
  * Scanner overlay:
@@ -153,15 +231,18 @@ public fun ScannerOverlay(
     statusCapsulePadding: PaddingValues = PaddingValues(top = 12.dp),
     /** Short custom hint titles (no detail line). Ignored when null; [hint] is used instead. */
     feedbackText: ((ScanFeedback) -> String)? = null,
-    hint: (ScannerStatus) -> ScanHint = ::defaultScanHint,
+    /** Hint texts; follows the app's language (Arabic or English) by default. */
+    hint: (ScannerStatus) -> ScanHint = localizedScanHint(),
     /**
      * Cheaper drawing for low-end devices: the highlight animates at half the display rate, the scan
      * sweep is a single line and the corner glow is dropped. Tracking and colours are unchanged.
      */
     reducedEffects: Boolean = false,
+    /** Haptic ticks: a light tick when the card locks, a confirmation on success, a rejection on errors. */
+    hapticFeedback: Boolean = true,
 ) {
     Box(modifier.fillMaxSize()) {
-        if (showDocumentHighlight) DocumentHighlight(status, reducedEffects)
+        if (showDocumentHighlight) DocumentHighlight(status, reducedEffects, hapticFeedback)
         val detection = status.detection
         if (showDebugCorners && detection != null) DebugOutline(detection)
         if (!showStatusCapsule) return@Box
@@ -203,6 +284,7 @@ private fun stateColor(state: ScannerState): Color = when (state) {
 private class QuadTracker {
     val corners = FloatArray(8) // normalized frame coordinates, document order TL, TR, BR, BL
     val target = FloatArray(8)
+    val velocity = FloatArray(8) // corner spring velocities (normalized units / s)
     var frameW = 1f; var frameH = 1f
     var hasTarget = false
     var lostAtNs = 0L
@@ -215,6 +297,9 @@ private class QuadTracker {
     var error = 0f        // red error presentation (wrong side)
     var flipHint = 0f     // visibility of the flipping ghost card
     var shakeAtNs = 0L    // start of the one-off error shake
+    var progress = 0f     // smoothed stability progress traced around the card
+    var lockAtNs = 0L     // moment the card locked (bracket "snap")
+    var successAtNs = 0L  // moment of success (ripple)
     var lastFeedback = ScanFeedback.NONE
     var lastState = ScannerState.INITIALIZING
     var lastNs = 0L
@@ -228,6 +313,7 @@ private class QuadTracker {
             if (!hasTarget && alpha < 0.05f) {
                 // Appearing: start at the card (no fly-in from a stale position).
                 for (i in 0 until 4) { corners[2 * i] = d.corners[i].x; corners[2 * i + 1] = d.corners[i].y }
+                velocity.fill(0f)
             }
             for (i in 0 until 4) { target[2 * i] = d.corners[i].x; target[2 * i + 1] = d.corners[i].y }
             frameW = d.frameWidth.toFloat(); frameH = d.frameHeight.toFloat()
@@ -236,6 +322,8 @@ private class QuadTracker {
             if (lostAtNs == 0L) lostAtNs = nowNs
         }
         if (status.state == ScannerState.CAPTURING && lastState != ScannerState.CAPTURING) flash = 1f
+        if (status.state == ScannerState.READY_TO_CAPTURE && lastState != ScannerState.READY_TO_CAPTURE) lockAtNs = nowNs
+        if (status.state == ScannerState.SUCCESS && lastState != ScannerState.SUCCESS) successAtNs = nowNs
         val isError = severityOf(status.feedback) == HintSeverity.ERROR
         if (isError && severityOf(lastFeedback) != HintSeverity.ERROR) shakeAtNs = nowNs
         lastFeedback = status.feedback
@@ -250,7 +338,19 @@ private class QuadTracker {
         val lost = lostAtNs != 0L && nowNs - lostAtNs > 280_000_000L
         if (lost) hasTarget = false
         val visible = hasTarget && status.state != ScannerState.SEARCHING && status.state != ScannerState.INITIALIZING
-        for (i in 0 until 8) corners[i] = approach(corners[i], target[i], 0.055f)
+        // Critically damped spring: glides to each new detection without the velocity jumps of a
+        // plain exponential, so the outline moves like a physical object.
+        // Sub-stepped (≤ 16 ms) so long frames (a paused clock, a slow device) stay stable.
+        val omega = 24f
+        val steps = ceil(dt / 0.016f).toInt().coerceAtLeast(1)
+        val h = dt / steps
+        repeat(steps) {
+            for (i in 0 until 8) {
+                val acc = omega * omega * (target[i] - corners[i]) - 2f * omega * velocity[i]
+                velocity[i] += acc * h
+                corners[i] += velocity[i] * h
+            }
+        }
         alpha = approach(alpha, if (visible) 1f else 0f, if (visible) 0.12f else 0.22f)
         val c = statusColor(status)
         r = approach(r, c.red, 0.15f); g = approach(g, c.green, 0.15f); b = approach(b, c.blue, 0.15f)
@@ -264,6 +364,13 @@ private class QuadTracker {
         lock = approach(lock, if (locked) 1f else 0f, 0.12f)
         flash = approach(flash, 0f, 0.18f)
         success = approach(success, if (status.state == ScannerState.SUCCESS) 1f else 0f, 0.09f)
+        val tracing = status.state == ScannerState.DOCUMENT_UNSTABLE || locked
+        val targetProgress = when {
+            locked -> 1f
+            tracing && severity == HintSeverity.INFO -> status.stabilityProgress
+            else -> 0f
+        }
+        progress = approach(progress, targetProgress, if (targetProgress < progress) 0.12f else 0.09f)
     }
 
     companion object {
@@ -273,8 +380,9 @@ private class QuadTracker {
 }
 
 @Composable
-private fun DocumentHighlight(status: ScannerStatus, reducedEffects: Boolean) {
+private fun DocumentHighlight(status: ScannerStatus, reducedEffects: Boolean, haptics: Boolean) {
     val tracker = remember { QuadTracker() }
+    if (haptics) ScanHaptics(status)
     val latest = rememberUpdatedState(status)
     // Read only inside the Canvas (draw phase): a display frame redraws, it never recomposes.
     val frameTime = remember { mutableLongStateOf(0L) }
@@ -312,6 +420,26 @@ private fun DocumentHighlight(status: ScannerStatus, reducedEffects: Boolean) {
     }
 }
 
+/** Haptics on the moments that matter: lock (tick), success (confirm), a new error (reject). */
+@Composable
+private fun ScanHaptics(status: ScannerStatus) {
+    val haptic = LocalHapticFeedback.current
+    val error = severityOf(status.feedback) == HintSeverity.ERROR
+    val last = remember { arrayOf(status.state, false) }
+    LaunchedEffect(status.state, error) {
+        val previousState = last[0] as ScannerState
+        val previousError = last[1] as Boolean
+        when {
+            status.state == ScannerState.SUCCESS && previousState != ScannerState.SUCCESS -> haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+            error && !previousError -> haptic.performHapticFeedback(HapticFeedbackType.Reject)
+            status.state == ScannerState.READY_TO_CAPTURE && previousState != ScannerState.READY_TO_CAPTURE ->
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        }
+        last[0] = status.state
+        last[1] = error
+    }
+}
+
 private fun DrawScope.drawHighlight(p: List<Offset>, t: QuadTracker, nowNs: Long, reduced: Boolean) {
     val a = t.alpha
     val tint = Color(t.r, t.g, t.b)
@@ -331,28 +459,57 @@ private fun DrawScope.drawHighlight(p: List<Offset>, t: QuadTracker, nowNs: Long
     drawPath(card, tint.copy(alpha = (0.05f + 0.07f * t.lock + 0.16f * t.success + 0.04f * t.error) * a))
     if (t.flash > 0.01f) drawPath(card, White.copy(alpha = 0.75f * t.flash * a))
 
-    // 3. Scan sweep while the card is stabilising, clipped to the card, in perspective.
+    // 3. Scan sweep while the card is stabilising: a soft light band in perspective, clipped to the card.
     if (t.sweep > 0.01f) clipPath(card) {
-        val period = 1_700_000_000L
-        val u = ((nowNs % period).toFloat() / period) * 1.3f - 0.15f
-        val band = 0.22f
-        val slices = if (reduced) 0 else 12
-        for (k in 0 until slices) {
-            val u0 = u - band + band * k / slices
-            val u1 = u - band + band * (k + 1) / slices
-            val w = (k + 1f) / slices
-            drawPath(bandPath(p, u0, u1), White.copy(alpha = 0.16f * w * w * t.sweep * a))
+        val period = 1_900_000_000L
+        val phase = (nowNs % period).toFloat() / period
+        val u = easeInOut(phase) * 1.3f - 0.15f
+        val band = 0.24f
+        val lineAlpha = 0.85f * t.sweep * a
+        if (!reduced) {
+            drawPath(
+                card,
+                Brush.linearGradient(
+                    0f to Color.Transparent,
+                    0.75f to White.copy(alpha = 0.10f * t.sweep * a),
+                    1f to White.copy(alpha = 0.26f * t.sweep * a),
+                    start = bilinear(p, u - band, 0.5f),
+                    end = bilinear(p, u, 0.5f),
+                ),
+            )
+            drawLine(White.copy(alpha = 0.22f * t.sweep * a), bilinear(p, u, 0f), bilinear(p, u, 1f), strokeWidth = 6.dp.toPx(), cap = StrokeCap.Round)
         }
-        drawLine(White.copy(alpha = 0.85f * t.sweep * a), bilinear(p, u, 0f), bilinear(p, u, 1f), strokeWidth = 1.5.dp.toPx())
+        drawLine(White.copy(alpha = lineAlpha), bilinear(p, u, 0f), bilinear(p, u, 1f), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
     }
 
-    // 4. Thin card outline.
+    // 4. Thin card outline + the stability progress traced along it (clockwise from the top-left).
     drawPath(card, White.copy(alpha = 0.28f * a), style = Stroke(width = 1.dp.toPx()))
+    val traced = t.progress * (1f - t.success)
+    if (traced > 0.01f) {
+        val measure = PathMeasure().apply { setPath(card, false) }
+        val trace = Path()
+        measure.getSegment(0f, measure.length * traced.coerceAtMost(1f), trace, true)
+        if (!reduced) drawPath(trace, tint.copy(alpha = 0.25f * a), style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(trace, tint.copy(alpha = 0.95f * a), style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+    }
 
-    // 5. Corner brackets with glow; they tighten slightly when locked.
-    val brackets = cornerBrackets(p, radius, lengthFraction = 0.17f - 0.03f * t.lock)
-    if (!reduced) drawPath(brackets, tint.copy(alpha = 0.18f * a), style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawPath(brackets, tint.copy(alpha = a), style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    // 5. Corner brackets with glow: they breathe gently while tracking, tighten and "snap" (a short
+    //    brighter, thicker pulse) when the card locks.
+    val breath = if (reduced) 0f else (0.5f + 0.5f * sin(nowNs / 1e9f * 2f * PI.toFloat() / 1.6f)) * (1f - t.lock) * (1f - t.error)
+    val snapT = (nowNs - t.lockAtNs) / 1e9f
+    val snap = if (t.lockAtNs != 0L && snapT in 0f..0.35f) 1f - snapT / 0.35f else 0f
+    val brackets = cornerBrackets(p, radius, lengthFraction = 0.17f - 0.03f * t.lock + 0.012f * breath)
+    if (!reduced) drawPath(brackets, tint.copy(alpha = (0.16f + 0.10f * breath + 0.25f * snap) * a), style = Stroke(width = (9f + 5f * snap).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(brackets, tint.copy(alpha = a), style = Stroke(width = (3.5f + 1.5f * snap).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+    // 5b. Success: the outline ripples outwards once.
+    val rippleT = (nowNs - t.successAtNs) / 1e9f / 0.7f
+    if (!reduced && t.successAtNs != 0L && rippleT in 0f..1f) {
+        val c = bilinear(p, 0.5f, 0.5f)
+        val grow = 1f + 0.12f * easeOut(rippleT)
+        val ring = roundedQuad(p.map { c + (it - c) * grow }, radius * grow)
+        drawPath(ring, Green.copy(alpha = 0.8f * (1f - rippleT) * a), style = Stroke(width = (2.5f * (1f - rippleT) + 1f).dp.toPx()))
+    }
 
     // 6. Wrong side: a ghost card flipping over in place (AR "turn it over" demonstration) + badge.
     if (t.flipHint > 0.02f) drawFlipHint(p, minEdge, t.flipHint * a, nowNs)
@@ -428,6 +585,8 @@ private fun DrawScope.drawFlipHint(p: List<Offset>, minEdge: Float, alpha: Float
 }
 
 private fun Offset.length() = sqrt(x * x + y * y)
+private fun easeOut(t: Float): Float { val u = 1f - t.coerceIn(0f, 1f); return 1f - u * u * u }
+private fun easeInOut(t: Float): Float { val x = t.coerceIn(0f, 1f); return x * x * (3f - 2f * x) }
 private fun lerp(a: Offset, b: Offset, t: Float) = Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
 private fun toward(from: Offset, to: Offset, dist: Float): Offset {
     val d = to - from; val l = max(1e-3f, d.length()); return from + d * (dist / l)
@@ -435,11 +594,6 @@ private fun toward(from: Offset, to: Offset, dist: Float): Offset {
 
 /** Point at (u, v) inside the quad TL, TR, BR, BL (u along the width, v along the height). */
 private fun bilinear(p: List<Offset>, u: Float, v: Float): Offset = lerp(lerp(p[0], p[1], u), lerp(p[3], p[2], u), v)
-
-private fun bandPath(p: List<Offset>, u0: Float, u1: Float) = Path().apply {
-    val a = bilinear(p, u0, 0f); val b = bilinear(p, u1, 0f); val c = bilinear(p, u1, 1f); val d = bilinear(p, u0, 1f)
-    moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(c.x, c.y); lineTo(d.x, d.y); close()
-}
 
 /** The quad with rounded corners (cards have rounded corners; perspective keeps them close to arcs). */
 private fun roundedQuad(p: List<Offset>, radius: Float) = Path().apply {
@@ -471,6 +625,20 @@ private fun cornerBrackets(p: List<Offset>, radius: Float, lengthFraction: Float
 private fun StatusCapsule(status: ScannerStatus, hint: ScanHint, modifier: Modifier) {
     val last = remember { arrayOf(hint) }
     if (hint.title.isNotEmpty()) last[0] = hint
+    // Arabic (or any RTL) hint: mirror the capsule (glyph on the right, text right-aligned) even when the
+    // host app itself is laid out left to right.
+    val rtl = isRtlText(last[0].title)
+    val direction = if (rtl) LayoutDirection.Rtl else LocalLayoutDirection.current
+    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+        StatusCapsuleContent(status, hint, last, rtl, modifier)
+    }
+}
+
+@Composable
+private fun StatusCapsuleContent(status: ScannerStatus, hint: ScanHint, last: Array<ScanHint>, rtl: Boolean, modifier: Modifier) {
+    // Letter spacing breaks the joins of Arabic script.
+    val titleSpacing = if (rtl) 0.sp else (-0.2).sp
+    val detailSpacing = if (rtl) 0.sp else (-0.1).sp
     AnimatedVisibility(
         visible = hint.title.isNotEmpty(),
         modifier = modifier,
@@ -497,9 +665,9 @@ private fun StatusCapsule(status: ScannerStatus, hint: ScanHint, modifier: Modif
                 transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
             ) { h ->
                 Column {
-                    Text(h.title, color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp)
+                    Text(h.title, color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = titleSpacing)
                     if (h.detail != null) {
-                        Text(h.detail, color = White.copy(alpha = 0.72f), fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = (-0.1).sp, modifier = Modifier.padding(top = 2.dp))
+                        Text(h.detail, color = White.copy(alpha = 0.72f), fontSize = 13.sp, lineHeight = if (rtl) 20.sp else 17.sp, letterSpacing = detailSpacing, modifier = Modifier.padding(top = 2.dp))
                     }
                 }
             }
@@ -562,6 +730,16 @@ private fun Spinner() {
         drawArc(White.copy(alpha = 0.25f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
         drawArc(White, spin - 90f, 100f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
     }
+}
+
+/** True when the first strong character of [text] is right-to-left (Arabic, Hebrew...). */
+internal fun isRtlText(text: String): Boolean {
+    for (c in text) {
+        val code = c.code
+        if (code in 0x0590..0x08FF || code in 0xFB1D..0xFDFF || code in 0xFE70..0xFEFF) return true
+        if (c.isLetter()) return false
+    }
+    return false
 }
 
 // endregion

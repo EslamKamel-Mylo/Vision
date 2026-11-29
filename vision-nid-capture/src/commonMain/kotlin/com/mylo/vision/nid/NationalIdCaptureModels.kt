@@ -28,6 +28,8 @@ public enum class NationalIdSide {
  * @property maxBytes upper bound of [NationalIdCapture.bytes] (an upload budget); quality, then size, is
  *   reduced only when the first encode is larger. Null = no limit.
  * @property successAnimationMillis how long the AR success check plays before `onCaptured` is called.
+ * @property rejectScreen fail a shutter capture of a card shown on a screen (laptop, phone, tablet) with
+ *   [NationalIdCaptureFailure.SCREEN_DETECTED]. Auto-capture never fires on a screen either way.
  */
 public data class NationalIdCaptureOptions(
     val autoCapture: Boolean = false,
@@ -36,6 +38,7 @@ public data class NationalIdCaptureOptions(
     val jpegQuality: Int = 90,
     val maxBytes: Int? = 250 * 1024,
     val successAnimationMillis: Long = 350,
+    val rejectScreen: Boolean = true,
 ) {
     init {
         require(maxOutputWidth >= 320) { "maxOutputWidth too small" }
@@ -90,6 +93,8 @@ public enum class NationalIdCaptureFailure {
     DECODE_FAILED,
     /** Only with [NationalIdCaptureOptions.rejectWrongSide]. */
     WRONG_SIDE,
+    /** The card was photographed from a screen (only with [NationalIdCaptureOptions.rejectScreen]). */
+    SCREEN_DETECTED,
     PROCESSING_FAILED,
 }
 
