@@ -117,6 +117,19 @@ class QualityAndCaptureTest {
     private fun engine(now: () -> Long = { 10_000L }, side: DocumentSide? = null) =
         AutoCaptureEngine(AutoCaptureConfig(requireStableFrames = 3), DetectionConfig(), side, now).also { it.start() }
 
+    @Test fun stabilityAllowanceScalesWithTimeBetweenFrames() {
+        // 2 % of the diagonal per frame: too much at 30 fps (1.2 % allowance), steady at 6 fps (≈ 3×).
+        fun quad(dx: Float) = Quad(Point(0.2f + dx, 0.3f), Point(0.8f + dx, 0.3f), Point(0.8f + dx, 0.68f), Point(0.2f + dx, 0.68f))
+        val fast = StabilityTracker(3, 0.012f)
+        val slow = StabilityTracker(3, 0.012f)
+        for (i in 0 until 6) {
+            fast.update(quad(i * 0.02f), 16f / 9f, elapsedMs = 33)
+            slow.update(quad(i * 0.02f), 16f / 9f, elapsedMs = 160)
+        }
+        assertFalse(fast.isStable)
+        assertTrue(slow.isStable)
+    }
+
     @Test fun darkOrShakySceneWithoutCardSaysWhy() {
         val dark = com.mylo.vision.capture.FrameConditions(15f, 0f, isDark = true, isShaking = false)
         val shaky = com.mylo.vision.capture.FrameConditions(120f, 20f, isDark = false, isShaking = true)

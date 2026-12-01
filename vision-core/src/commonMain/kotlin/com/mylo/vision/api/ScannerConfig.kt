@@ -159,4 +159,10 @@ public data class OutputConfig(
     val padding: Float = 0.04f,
     /** ARGB fill for padding that falls outside the captured photo. Default opaque white. */
     val paddingColor: Int = -1,
+    /**
+     * Upper bound of the encoded JPEG (an upload budget). When the first encode at [jpegQuality] is
+     * larger, the in-memory image is re-encoded at the highest of 92/85/78/70/60 that fits, then
+     * downscaled 15 % at a time (no decode round trip). Null = no limit.
+     */
+    val maxBytes: Int? = null,
 )

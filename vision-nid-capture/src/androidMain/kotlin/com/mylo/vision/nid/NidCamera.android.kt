@@ -61,7 +61,7 @@ internal class NidAndroidCamera(
     private val previewView: PreviewView,
     private val onError: (String) -> Unit,
 ) : NidCameraDriver {
-    private val lightweight = controller.isLightweight
+    private val lightweight = controller.startedLightweight
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread({
             // Slightly below the UI / render threads so a busy analysis never makes the preview stutter

@@ -2,7 +2,9 @@ package com.mylo.vision.processing
 
 import com.mylo.vision.api.ScannerConfig
 import com.mylo.vision.image.ImageCodec
+import com.mylo.vision.image.ImageOps
 import com.mylo.vision.image.RgbImage
+import com.mylo.vision.model.OutputFormat
 import com.mylo.vision.model.DocumentSide
 import com.mylo.vision.model.ProcessedDocument
 import com.mylo.vision.model.ProcessingTimings
@@ -72,7 +74,8 @@ public class DocumentProcessor(
         val enhanceMs = lap()
         val validateMs = lap()
 
-        val bytes = codec.encode(enhanced, config.output.format, config.output.jpegQuality)
+        val encoded = encodeWithinBudget(enhanced)
+        val bytes = encoded.bytes
         val original = if (config.output.keepOriginal) encodedOriginal ?: codec.encode(image, config.output.format, config.output.jpegQuality) else null
         val encodeMs = lap()
         // Drop intermediate pixel buffers early: they contain personal data.
@@ -84,16 +87,56 @@ public class DocumentProcessor(
             image = bytes,
             originalImage = original,
             format = config.output.format,
-            width = enhanced.width,
-            height = enhanced.height,
+            width = encoded.width,
+            height = encoded.height,
             side = detection.side,
             quality = quality,
             corners = detection.corners,
             classificationConfidence = detection.classificationConfidence,
             timings = ProcessingTimings(decodeMs, detectMs, warpMs, enhanceMs, validateMs, encodeMs),
-            cardBounds = if (framed === cropped) com.mylo.vision.model.Rect(0f, 0f, enhanced.width.toFloat(), enhanced.height.toFloat())
-            else com.mylo.vision.model.Rect(padPx.toFloat(), padPx.toFloat(), (padPx + outW).toFloat(), (padPx + outH).toFloat()),
+            cardBounds = (if (framed === cropped) com.mylo.vision.model.Rect(0f, 0f, enhanced.width.toFloat(), enhanced.height.toFloat())
+            else com.mylo.vision.model.Rect(padPx.toFloat(), padPx.toFloat(), (padPx + outW).toFloat(), (padPx + outH).toFloat()))
+                .let { r -> val s = encoded.width.toFloat() / enhanced.width; if (s == 1f) r else com.mylo.vision.model.Rect(r.left * s, r.top * s, r.right * s, r.bottom * s) },
         )
         return ScanResult.Success(doc, detection)
+    }
+
+    private class Encoded(val bytes: ByteArray, val width: Int, val height: Int)
+
+    /**
+     * Encodes at the configured quality; over [com.mylo.vision.api.OutputConfig.maxBytes], re-encodes the
+     * same in-memory pixels at lower qualities, then smaller sizes. Rejected encodes are zeroed.
+     */
+    private fun encodeWithinBudget(image: RgbImage): Encoded {
+        val out = config.output
+        val first = codec.encode(image, out.format, out.jpegQuality)
+        val max = out.maxBytes
+        if (max == null || first.size <= max || out.format != OutputFormat.JPEG) return Encoded(first, image.width, image.height)
+        first.fill(0)
+        for (q in BUDGET_QUALITIES) {
+            if (q >= out.jpegQuality) continue
+            val b = codec.encode(image, OutputFormat.JPEG, q)
+            if (b.size <= max) return Encoded(b, image.width, image.height)
+            b.fill(0)
+        }
+        var img = image
+        try {
+            while (img.width > MIN_BUDGET_WIDTH) {
+                val smaller = ImageOps.resize(img, (img.width * 0.85f).toInt(), (img.height * 0.85f).toInt())
+                if (img !== image) img.wipe()
+                img = smaller
+                val b = codec.encode(img, OutputFormat.JPEG, 70)
+                if (b.size <= max) return Encoded(b, img.width, img.height)
+                b.fill(0)
+            }
+            return Encoded(codec.encode(img, OutputFormat.JPEG, 60), img.width, img.height)
+        } finally {
+            if (img !== image) img.wipe()
+        }
+    }
+
+    private companion object {
+        val BUDGET_QUALITIES = intArrayOf(92, 85, 78, 70, 60)
+        const val MIN_BUDGET_WIDTH = 480
     }
 }

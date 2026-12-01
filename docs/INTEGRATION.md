@@ -151,18 +151,26 @@ block; a screen too far away, or a very high-density display, may leave no measu
 ## Low-end and old devices (national ID capture)
 
 `rememberNationalIdCaptureController(performanceMode = NationalIdPerformanceMode.AUTO)` (the default)
-switches the live card check to **lightweight** mode on low-end devices and in battery saver / Low Power
-Mode. Android: low-RAM device, ≤ 3 GB RAM, ≤ 4 cores or Android 7 (never on media performance class R+);
-iOS: ≤ 2.5 GB RAM (iPhone 8 and older). Force it with `STANDARD` / `LIGHTWEIGHT`;
-`controller.isLightweight` tells which one is active.
+uses the **lightweight** live check on low-end devices and in battery saver / Low Power Mode (Android:
+low-RAM device, ≤ 3 GB RAM, ≤ 4 cores or Android 7, never on media performance class R+; iOS: ≤ 2.5 GB
+RAM). On other phones it starts in standard mode and **switches to lightweight by itself** when frames
+turn out slow (smoothed analysis time ≥ 70 ms after a short warm-up): budget phones with plenty of RAM
+but a slow CPU. Force a mode with `STANDARD` / `LIGHTWEIGHT`; `controller.isLightweight` (observable
+from Compose) tells which one is active.
 
-Lightweight mode: 640×480 analysis stream (analysed at the same 640 px as the default 1280×960 one) and a
-≤ 1280×960 preview on Android, analysis paced to ≈ 10 fps with the CPU idle at least half the time,
-3 outline candidates per frame, the quality check on every 4th frame, 4 steady frames to auto-capture,
-and lighter overlay drawing. The captured still and its processing are unchanged.
+Lightweight mode: 640×480 analysis stream and a ≤ 1280×960 preview on Android (chosen when the camera
+starts, so a runtime switch keeps the stream), analysis paced to ≤ 15 fps leaving a third of the CPU to
+the preview / UI, 3 outline candidates per frame, the quality check on every 4th frame, 3 steady frames
+to auto-capture, and lighter overlay drawing. The captured still and its processing are unchanged.
 
-All devices: frames are skipped *before* they are copied when the pacing, a capture or `active = false`
-says so, and the AR overlay stops redrawing while no card is in view.
+All devices: the "steady" allowance is per 33 ms, so frames that arrive further apart may move
+proportionally more (up to 3×) and a steady hand counts as steady at any frame rate; frames are skipped
+*before* they are copied when the pacing, a capture or `active = false` says so; the AR overlay stops
+redrawing while no card is in view.
+
+Output: `NationalIdCaptureOptions.jpegQuality` defaults to 95. With `maxBytes` (500 KB by default, so quality 95 normally fits as is) a
+capture that would be larger is re-encoded straight from the in-memory pixels at the highest of
+92/85/78/70/60 that fits (then 15 % smaller steps), without an encode → decode round trip.
 
 ## Option B — images from your own camera or gallery
 

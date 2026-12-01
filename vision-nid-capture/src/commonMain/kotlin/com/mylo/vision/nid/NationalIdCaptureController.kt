@@ -3,7 +3,10 @@ package com.mylo.vision.nid
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.mylo.vision.api.EgyptianIdScanner
 import com.mylo.vision.api.ScanSession
 import com.mylo.vision.image.ImageOps
@@ -63,12 +66,21 @@ internal class NidCaptureListener(
 @Stable
 public class NationalIdCaptureController internal constructor(
     public val scanner: EgyptianIdScanner,
-    /**
-     * True when the live check runs in [NationalIdPerformanceMode.LIGHTWEIGHT] (chosen explicitly, or by
-     * [NationalIdPerformanceMode.AUTO] on a low-end device / in battery saver).
-     */
-    public val isLightweight: Boolean = false,
+    lightweight: Boolean = false,
+    /** AUTO mode: switch to lightweight at runtime when frames are slow. */
+    private val adaptive: Boolean = false,
 ) {
+    private var lightweightState by mutableStateOf(lightweight)
+
+    /**
+     * True when the live check runs in [NationalIdPerformanceMode.LIGHTWEIGHT]: chosen explicitly, by
+     * [NationalIdPerformanceMode.AUTO] on a low-end device / in battery saver, or switched to at runtime
+     * because frames were slow (observable from Compose).
+     */
+    public val isLightweight: Boolean get() = lightweightState
+
+    /** The camera stream size is chosen when the camera starts and does not follow a runtime switch. */
+    internal val startedLightweight: Boolean = lightweight
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val captureLock = Mutex()
 
@@ -77,10 +89,14 @@ public class NationalIdCaptureController internal constructor(
     @Volatile private var active: Boolean = true
     @Volatile private var closed = false
 
-    // Frame pacing (analysis thread only, except the volatile deadline).
-    private val pacing = if (isLightweight) LivePacing.LIGHTWEIGHT else LivePacing.STANDARD
+    // Frame pacing (analysis thread only, except the volatile fields).
+    @Volatile private var pacing = if (lightweight) LivePacing.LIGHTWEIGHT else LivePacing.STANDARD
     private val clock = TimeSource.Monotonic.markNow()
     @Volatile private var nextFrameAtNs = 0L
+    // Adaptive mode: smoothed analysis time and how many frames it has seen.
+    private var avgCostNs = 0.0
+    private var costSamples = 0
+    @Volatile private var switching = false
 
     private var side: NationalIdSide = NationalIdSide.FRONT
     private var options: NationalIdCaptureOptions = NationalIdCaptureOptions()
@@ -91,7 +107,7 @@ public class NationalIdCaptureController internal constructor(
     internal var driver: NidCameraDriver? = null
     internal var listener: NidCaptureListener? = null
 
-    private val liveScanners = HashMap<Boolean, EgyptianIdScanner>()
+    private val liveScanners = HashMap<Pair<Boolean, Boolean>, EgyptianIdScanner>()
     private val captureScanners = HashMap<List<Any>, EgyptianIdScanner>()
 
     private val _status = MutableStateFlow(ScannerStatus(ScannerState.INITIALIZING))
@@ -178,7 +194,28 @@ public class NationalIdCaptureController internal constructor(
             session?.analyzeFrame(frame)
         } finally {
             val cost = clock.elapsedNow().inWholeNanoseconds - start
-            nextFrameAtNs = start + maxOf(pacing.minIntervalNs, (cost * (1f + pacing.restRatio)).toLong())
+            val p = pacing
+            nextFrameAtNs = start + maxOf(p.minIntervalNs, (cost * (1f + p.restRatio)).toLong())
+            if (adaptive && p === LivePacing.STANDARD && !switching) watchSpeed(cost)
+        }
+    }
+
+    /**
+     * AUTO mode on a phone not flagged as low-end: after a warm-up, a smoothed analysis time ≥ 70 ms
+     * (fewer than ~14 analysed frames a second) means this phone is slow in practice; switch the live
+     * check to lightweight once (never back) so the card is captured sooner.
+     */
+    private fun watchSpeed(costNs: Long) {
+        costSamples++
+        if (costSamples <= WARMUP_FRAMES) return // JIT / first-frame allocations
+        avgCostNs = if (costSamples == WARMUP_FRAMES + 1) costNs.toDouble() else avgCostNs * 0.85 + costNs * 0.15
+        if (costSamples < WARMUP_FRAMES + MEASURED_FRAMES || avgCostNs < SLOW_FRAME_NS) return
+        switching = true
+        pacing = LivePacing.LIGHTWEIGHT
+        scope.launch {
+            lightweightState = true
+            // Swap in the lighter session unless a capture is under way (it then applies to the next scan).
+            if (!closed && !captureLock.isLocked) startSession()
         }
     }
 
@@ -324,12 +361,12 @@ public class NationalIdCaptureController internal constructor(
         } catch (t: Throwable) {
             return NationalIdCaptureResult.Failure(NationalIdCaptureFailure.DECODE_FAILED, t.message ?: "Photo could not be decoded")
         }
-        val encoded = try {
-            scanner.codec.encode(img, OutputFormat.JPEG, options.jpegQuality)
+        // Encoded within the budget straight from the decoded pixels (no encode → decode round trip).
+        val bytes = try {
+            encodeFitting(img, options)
         } finally {
             img.wipe()
         }
-        val bytes = fitBudget(encoded, options)
         val full = Rect(0f, 0f, img.width.toFloat(), img.height.toFloat())
         val capture = build(bytes, side, DocumentSide.UNKNOWN, false, null, img.width, full, automatic = false)
             ?: return NationalIdCaptureResult.Failure(NationalIdCaptureFailure.DECODE_FAILED, "Photo could not be decoded")
@@ -362,39 +399,56 @@ public class NationalIdCaptureController internal constructor(
         )
     }
 
-    /** Lowers JPEG quality, then size, until [bytes] fits [NationalIdCaptureOptions.maxBytes]. Usually a no-op. */
+    /** Safety net: [bytes] over [NationalIdCaptureOptions.maxBytes] are re-encoded. Normally a no-op (the processor already fits them). */
     private fun fitBudget(bytes: ByteArray, options: NationalIdCaptureOptions): ByteArray {
         val max = options.maxBytes ?: return bytes
         if (bytes.size <= max) return bytes
-        var img: RgbImage = scanner.codec.decode(bytes, Int.MAX_VALUE)
+        val img: RgbImage = scanner.codec.decode(bytes, Int.MAX_VALUE)
         try {
-            for (q in listOf(80, 70, 60)) {
-                if (q >= options.jpegQuality) continue
-                val out = scanner.codec.encode(img, OutputFormat.JPEG, q)
-                if (out.size <= max) return out
-            }
-            while (img.width > 480) {
-                val smaller = ImageOps.resize(img, (img.width * 0.85f).toInt(), (img.height * 0.85f).toInt())
-                img.wipe()
-                img = smaller
-                val out = scanner.codec.encode(img, OutputFormat.JPEG, 70)
-                if (out.size <= max) return out
-            }
-            return scanner.codec.encode(img, OutputFormat.JPEG, 60)
+            return encodeFitting(img, options)
         } finally {
             img.wipe()
         }
     }
 
-    private fun liveScanner(autoCapture: Boolean): EgyptianIdScanner = liveScanners.getOrPut(autoCapture) {
+    /** Encodes [image] at [NationalIdCaptureOptions.jpegQuality], lowering quality, then size, to fit the budget. */
+    private fun encodeFitting(image: RgbImage, options: NationalIdCaptureOptions): ByteArray {
+        val first = scanner.codec.encode(image, OutputFormat.JPEG, options.jpegQuality)
+        val max = options.maxBytes ?: return first
+        if (first.size <= max) return first
+        first.fill(0)
+        for (q in intArrayOf(92, 85, 78, 70, 60)) {
+            if (q >= options.jpegQuality) continue
+            val out = scanner.codec.encode(image, OutputFormat.JPEG, q)
+            if (out.size <= max) return out
+            out.fill(0)
+        }
+        var img = image
+        try {
+            while (img.width > 480) {
+                val smaller = ImageOps.resize(img, (img.width * 0.85f).toInt(), (img.height * 0.85f).toInt())
+                if (img !== image) img.wipe()
+                img = smaller
+                val out = scanner.codec.encode(img, OutputFormat.JPEG, 70)
+                if (out.size <= max) return out
+                out.fill(0)
+            }
+            return scanner.codec.encode(img, OutputFormat.JPEG, 60)
+        } finally {
+            if (img !== image) img.wipe()
+        }
+    }
+
+    private fun liveScanner(autoCapture: Boolean): EgyptianIdScanner = liveScanners.getOrPut(autoCapture to isLightweight) {
         val base = if (isLightweight) scanner.config.lightweightLive() else scanner.config
         EgyptianIdScanner.create(base.copy(autoCapture = base.autoCapture.copy(enabled = autoCapture)), scanner.backend, scanner.codec)
     }
 
     private fun captureScanner(strict: Boolean, o: NationalIdCaptureOptions): EgyptianIdScanner =
-        captureScanners.getOrPut(listOf(strict, o.maxOutputWidth, o.jpegQuality, o.rejectScreen)) {
+        captureScanners.getOrPut(listOf(strict, o.maxOutputWidth, o.jpegQuality, o.rejectScreen, o.maxBytes ?: -1)) {
             val c = scanner.config
-            val output = c.output.copy(format = OutputFormat.JPEG, jpegQuality = o.jpegQuality, maxOutputWidth = o.maxOutputWidth, keepOriginal = false)
+            // The byte budget is applied inside the processor, on the pixels it already has in memory.
+            val output = c.output.copy(format = OutputFormat.JPEG, jpegQuality = o.jpegQuality, maxOutputWidth = o.maxOutputWidth, keepOriginal = false, maxBytes = o.maxBytes)
             val quality = if (strict) c.quality else c.quality.copy(
                 minimumSharpness = 0f, minimumBrightness = 0f, minimumGlare = 0f, minimumUniformity = 0f,
                 minimumResolution = 0f, requireCompleteDocument = false,
@@ -406,6 +460,9 @@ public class NationalIdCaptureController internal constructor(
 
     private companion object {
         val IDLE = ScannerStatus(ScannerState.SEARCHING, ScanFeedback.NONE)
+        const val WARMUP_FRAMES = 5
+        const val MEASURED_FRAMES = 10
+        const val SLOW_FRAME_NS = 70_000_000.0
     }
 }
 
@@ -427,7 +484,8 @@ public fun rememberNationalIdCaptureController(
         NationalIdPerformanceMode.STANDARD -> false
         NationalIdPerformanceMode.LIGHTWEIGHT -> true
     }
-    val controller = remember(scanner, lightweight) { NationalIdCaptureController(scanner ?: EgyptianIdScanner.create(), lightweight) }
+    val adaptive = performanceMode == NationalIdPerformanceMode.AUTO && !lightweight
+    val controller = remember(scanner, lightweight, adaptive) { NationalIdCaptureController(scanner ?: EgyptianIdScanner.create(), lightweight, adaptive) }
     DisposableEffect(controller) { onDispose { controller.close() } }
     return controller
 }

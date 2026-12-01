@@ -7,17 +7,21 @@ import com.mylo.vision.api.ScannerConfig
  * How much work the live card check does per second. Pass to [rememberNationalIdCaptureController].
  */
 public enum class NationalIdPerformanceMode {
-    /** [LIGHTWEIGHT] on low-end / old devices and in battery saver mode, [STANDARD] otherwise. */
+    /**
+     * [LIGHTWEIGHT] on low-end / old devices and in battery saver mode; otherwise [STANDARD] that
+     * switches to the lightweight live check by itself when frames turn out slow on this phone
+     * (average analysis ≥ 70 ms, e.g. budget phones with plenty of RAM but a slow CPU).
+     */
     AUTO,
 
     /** Full-rate analysis (a 1280×960 analysis stream, up to the camera frame rate). */
     STANDARD,
 
     /**
-     * For old and low-end devices: a 640×480 analysis stream and a lighter preview, analysis paced to
-     * ≈ 10 fps with the CPU left idle at least half of the time, fewer outline candidates per frame, a
-     * slightly more tolerant stability check (fewer frames needed), and reduced overlay effects. Detection
-     * and the captured still (full resolution) are unchanged; only the live check gets cheaper.
+     * For old and low-end devices: a 640×480 analysis stream and a lighter preview (Android), analysis
+     * paced to ≤ 15 fps leaving a third of the CPU to the preview / UI, fewer outline candidates per
+     * frame, the quality check on fewer frames, 3 steady frames to auto-capture, and reduced overlay
+     * effects. Detection and the captured still (full resolution) are unchanged.
      */
     LIGHTWEIGHT,
 }
@@ -36,8 +40,8 @@ internal class LivePacing(
     companion object {
         // ~30 fps cap; 20% breathing room so the preview/UI threads always get CPU.
         val STANDARD = LivePacing(minIntervalNs = 33_000_000L, restRatio = 0.25f)
-        // ~10 fps cap; analysis never uses more than half of a core.
-        val LIGHTWEIGHT = LivePacing(minIntervalNs = 95_000_000L, restRatio = 1.0f)
+        // ~15 fps cap; analysis uses at most ≈ 2/3 of a core, the rest stays with the preview / UI.
+        val LIGHTWEIGHT = LivePacing(minIntervalNs = 66_000_000L, restRatio = 0.5f)
     }
 }
 
@@ -48,9 +52,8 @@ internal fun ScannerConfig.lightweightLive(): ScannerConfig = copy(
         liveQualityInterval = maxOf(detection.liveQualityInterval, 4),
     ),
     autoCapture = autoCapture.copy(
-        // At ≈ 10 fps, 4 frames still means ≈ 0.4 s of steadiness; the hand moves further between
-        // two frames that are further apart, so the per-frame movement allowance grows a little.
-        requireStableFrames = minOf(autoCapture.requireStableFrames, 4),
-        stabilityThreshold = maxOf(autoCapture.stabilityThreshold, 0.016f),
+        // Slow frames are far apart: 3 steady ones already span ≈ 0.3–0.6 s. (The per-frame movement
+        // allowance scales with the time between frames, see StabilityTracker.)
+        requireStableFrames = minOf(autoCapture.requireStableFrames, 3),
     ),
 )

@@ -38,6 +38,7 @@ public class AutoCaptureEngine(
     private var lastDetection: DocumentDetectionResult? = null
     /** Consecutive frames whose quality flagged a screen; the hint needs 2 to appear (no one-frame flicker). */
     private var screenFrames = 0
+    private var lastFrameAt = Long.MIN_VALUE
 
     public var status: ScannerStatus = ScannerStatus(ScannerState.INITIALIZING)
         private set
@@ -52,6 +53,7 @@ public class AutoCaptureEngine(
         lostFrames = 0
         lastDetection = null
         screenFrames = 0
+        lastFrameAt = Long.MIN_VALUE
         status = ScannerStatus(ScannerState.SEARCHING, ScanFeedback.POINT_AT_ID)
     }
 
@@ -78,7 +80,10 @@ public class AutoCaptureEngine(
         lostFrames = 0
         lastDetection = detection
         val aspect = detection.frameWidth.toFloat() / detection.frameHeight
-        tracker.update(detection.quad, aspect)
+        val now = clock()
+        val elapsed = if (lastFrameAt == Long.MIN_VALUE) 33L else (now - lastFrameAt).coerceAtLeast(1L)
+        lastFrameAt = now
+        tracker.update(detection.quad, aspect, elapsed)
         val progress = tracker.progress
 
         if (requiredSide != null && detection.side != DocumentSide.UNKNOWN && detection.side != requiredSide) {
@@ -107,7 +112,6 @@ public class AutoCaptureEngine(
             val feedback = if (conditions.isShaking) ScanFeedback.TOO_SHAKY else ScanFeedback.HOLD_STILL
             return emit(ScannerStatus(ScannerState.DOCUMENT_UNSTABLE, feedback, detection, progress))
         }
-        val now = clock()
         if (!capture.enabled || now - lastCaptureAt < capture.cooldownMs) {
             return emit(ScannerStatus(ScannerState.READY_TO_CAPTURE, ScanFeedback.HOLD_STILL, detection, 1f))
         }

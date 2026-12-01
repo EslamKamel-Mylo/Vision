@@ -25,14 +25,18 @@ public class StabilityTracker(private val requiredFrames: Int, private val thres
     /**
      * @param quad normalized corners.
      * @param aspect upright frame width / height (to measure distances isotropically).
+     * @param elapsedMs time since the previous frame. The movement allowance is per 33 ms (30 fps):
+     *   frames further apart (slow devices, paced analysis) may move proportionally more, up to 3×,
+     *   so a steady hand counts as steady at any frame rate.
      */
-    public fun update(quad: Quad, aspect: Float): Boolean {
+    public fun update(quad: Quad, aspect: Float, elapsedMs: Long = REFERENCE_FRAME_MS): Boolean {
         val scaled = quad.scale(aspect, 1f)
         val diag = sqrt(aspect * aspect + 1f)
         val prev = last
         if (prev != null) {
             lastMovement = GeometryUtils.quadDistance(prev, scaled) / diag
-            if (lastMovement <= threshold) stableCount++ else stableCount = 0
+            val allowance = threshold * (elapsedMs.toFloat() / REFERENCE_FRAME_MS).coerceIn(1f, 3f)
+            if (lastMovement <= allowance) stableCount++ else stableCount = 0
         } else {
             stableCount = 0
         }
@@ -44,5 +48,9 @@ public class StabilityTracker(private val requiredFrames: Int, private val thres
         last = null
         stableCount = 0
         lastMovement = Float.NaN
+    }
+
+    private companion object {
+        const val REFERENCE_FRAME_MS = 33L
     }
 }

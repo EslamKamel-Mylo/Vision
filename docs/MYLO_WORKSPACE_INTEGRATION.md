@@ -28,7 +28,7 @@ Behaviour:
 - A shutter press always yields an image (lenient processing): if no card outline is found the full
   photo is returned (`capture.isCropped = false`). Quality problems are reported in
   `capture.qualityIssues`, never blocking. Capture = one decode (≤ 2560 px) + one JPEG encode (card
-  1280 px wide, quality 90), re-encoded only if it exceeds `maxBytes` (250 KB by default).
+  1280 px wide, quality 95), re-encoded only if it exceeds `maxBytes` (500 KB by default).
 - The side is checked: `capture.isWrongSide` tells you if the officer shot the other side. Set
   `NationalIdCaptureOptions(rejectWrongSide = true)` to fail such captures instead (then the ViewModel
   needs a "capture failed" event to re-enable the button — today `isCaptureImages` stays `true` after an error).
@@ -37,7 +37,7 @@ Behaviour:
   `onCaptureStarted` + `onCaptured` only on success, so the ViewModel is unchanged.
 - Share one scanner app-wide: `rememberNationalIdCaptureController(scanner = koinInject())` with a Koin
   `single { EgyptianIdScanner.create() }`.
-- `capture.bytes` is the same image already encoded within 250 KB (`options.output`); the ViewModel's
+- `capture.bytes` is the same image already encoded within 500 KB (`NationalIdCaptureOptions.maxBytes`); the ViewModel's
   `toJpegBase64(MAX_IMAGE_SIZE_KB)` keeps working on `capture.image` as before.
 - **Portrait and landscape (tablets):** analysis, overlay and the captured still follow the screen
   orientation live on both platforms — Android tracks the display rotation (including 180° flips that do
@@ -48,7 +48,7 @@ Behaviour:
 Dependency (presentation module `features/nationalidcheck/presentation/build.gradle.kts`, `commonMain`):
 
 ```kotlin
-implementation("com.mylo.vision:vision-nid-capture:0.4.0")   // brings vision-ui, vision-camera, vision-core
+implementation("com.mylo.vision:vision-nid-capture:0.5.0")   // brings vision-ui, vision-camera, vision-core
 ```
 
 plus the GitHub Packages repository in `settings.gradle.kts` (see [Getting the dependency](#getting-the-dependency)).
@@ -108,8 +108,8 @@ The token needs `read:packages` and access to the `EslamKamel-Mylo/Vision` repos
 requires a token even for public packages). Then depend on what you need:
 
 ```kotlin
-implementation("com.mylo.vision:vision-nid-capture:0.4.0")  // drop-in NID screen with AR (brings vision-ui, vision-camera, vision-core)
-implementation("com.mylo.vision:vision-documents:0.4.0")    // facade for the other flows (brings vision-core, vision-a4)
+implementation("com.mylo.vision:vision-nid-capture:0.5.0")  // drop-in NID screen with AR (brings vision-ui, vision-camera, vision-core)
+implementation("com.mylo.vision:vision-documents:0.5.0")    // facade for the other flows (brings vision-core, vision-a4)
 ```
 
 **Releasing a new version** (SDK repo): push a tag `vX.Y.Z` — the *Publish SDK to GitHub Packages*

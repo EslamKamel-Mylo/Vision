@@ -24,9 +24,12 @@ public enum class NationalIdSide {
  *   [NationalIdCapture.isWrongSide] still tells you. The live AR overlay always flags the wrong side
  *   and auto-capture never fires on it.
  * @property maxOutputWidth width of the cropped card in pixels (height follows the card's proportions).
- * @property jpegQuality JPEG quality of [NationalIdCapture.bytes].
+ * @property jpegQuality JPEG quality of [NationalIdCapture.bytes] (95 by default: visually the same as
+ *   100 for ID checks and text, at about half the size). With [maxBytes] set, a
+ *   capture that would be larger is re-encoded at the highest lower quality that fits.
  * @property maxBytes upper bound of [NationalIdCapture.bytes] (an upload budget); quality, then size, is
- *   reduced only when the first encode is larger. Null = no limit.
+ *   reduced only when the first encode is larger. 500 KB by default: a 1280 px card at quality 95
+ *   normally fits as is. Null = no limit.
  * @property successAnimationMillis how long the AR success check plays before `onCaptured` is called.
  * @property rejectScreen fail a shutter capture of a card shown on a screen (laptop, phone, tablet) with
  *   [NationalIdCaptureFailure.SCREEN_DETECTED]. Auto-capture never fires on a screen either way.
@@ -35,8 +38,8 @@ public data class NationalIdCaptureOptions(
     val autoCapture: Boolean = false,
     val rejectWrongSide: Boolean = false,
     val maxOutputWidth: Int = 1280,
-    val jpegQuality: Int = 90,
-    val maxBytes: Int? = 250 * 1024,
+    val jpegQuality: Int = 95,
+    val maxBytes: Int? = 500 * 1024,
     val successAnimationMillis: Long = 350,
     val rejectScreen: Boolean = true,
 ) {
