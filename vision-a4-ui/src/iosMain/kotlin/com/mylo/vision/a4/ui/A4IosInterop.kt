@@ -41,6 +41,31 @@ public fun A4ContractScannerViewController(
     A4ContractScannerView(config = config, onContractCompleted = onCompleted, onCancel = onCancelled)
 }
 
+/**
+ * **Testing/demo only** (Simulator): the scanner with the photos (PNG/JPEG, sorted by name) in
+ * [photosDirectory] played as the live camera; tap the preview to show the next photo. Returns the
+ * normal scanner when the folder has no photos.
+ */
+@OptIn(ExperimentalForeignApi::class)
+public fun A4ContractScannerDemoViewController(
+    config: A4ContractScannerConfig,
+    photosDirectory: String,
+    onCompleted: (ScannedContract) -> Unit,
+    onCancelled: () -> Unit,
+): UIViewController {
+    val fm = platform.Foundation.NSFileManager.defaultManager
+    val names = (fm.contentsOfDirectoryAtPath(photosDirectory, null) ?: emptyList<Any?>()).mapNotNull { it as? String }
+        .filter { n -> n.lowercase().let { it.endsWith(".png") || it.endsWith(".jpg") || it.endsWith(".jpeg") } }.sorted()
+    val photos = names.mapNotNull { n ->
+        val data = fm.contentsAtPath("$photosDirectory/$n") ?: return@mapNotNull null
+        ByteArray(data.length.toInt()).also { b -> if (b.isNotEmpty()) b.usePinned { platform.posix.memcpy(it.addressOf(0), data.bytes, data.length) } }
+    }
+    if (photos.isEmpty()) return A4ContractScannerViewController(config, onCompleted, onCancelled)
+    return ComposeUIViewController {
+        A4ContractScannerView(config = config, onContractCompleted = onCompleted, onCancel = onCancelled, cameraOptions = A4CameraOptions(simulatedPhotos = photos))
+    }
+}
+
 /** Default configuration with pages stored in `Library/Caches/a4-contracts`. [mode]: COLOR, GRAYSCALE or DOCUMENT. */
 public fun defaultContractConfig(mode: String): A4ContractScannerConfig =
     A4ContractScannerConfig(outputMode = DocumentOutputMode.valueOf(mode), storage = PageStorage.cachesDirectory())

@@ -281,3 +281,6 @@ public actual fun decodeImageBitmap(bytes: ByteArray, maxSide: Int): ImageBitmap
     image.close(); surface.close()
     return scaled.toComposeImageBitmap()
 }
+
+@androidx.compose.runtime.Composable
+internal actual fun LightStatusBarContent() {}

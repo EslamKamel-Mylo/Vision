@@ -86,6 +86,9 @@ private val Light = ApplePalette(
     secondaryLabel = Color(0x993C3C43), separator = Color(0x4A3C3C43), fill = Color(0x1F787880),
     blue = Color(0xFF007AFF), green = Color(0xFF34C759), orange = Color(0xFFFF9500), red = Color(0xFFFF3B30),
 )
+/** Dark appearance (camera screens and their entry points). */
+val DarkPalette: ApplePalette get() = Dark
+
 private val Dark = ApplePalette(
     groupedBackground = Color.Black, cell = Color(0xFF1C1C1E), label = Color.White,
     secondaryLabel = Color(0x99EBEBF5), separator = Color(0xA6545458), fill = Color(0x3D787880),

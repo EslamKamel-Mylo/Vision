@@ -211,3 +211,20 @@ private fun Context.findLifecycleOwner(): LifecycleOwner {
     }
     error("A4CameraPreview must be hosted in a LifecycleOwner (e.g. ComponentActivity)")
 }
+
+@androidx.compose.runtime.Composable
+internal actual fun LightStatusBarContent() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view) {
+        val window = (view.context as? android.app.Activity)?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val before = controller?.isAppearanceLightStatusBars
+        val beforeNav = controller?.isAppearanceLightNavigationBars
+        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
+        onDispose {
+            before?.let { controller.isAppearanceLightStatusBars = it }
+            beforeNav?.let { controller.isAppearanceLightNavigationBars = it }
+        }
+    }
+}

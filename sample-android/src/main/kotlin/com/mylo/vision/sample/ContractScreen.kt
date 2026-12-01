@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,7 +67,7 @@ import java.io.File
 @Composable
 internal fun ContractScannerScreen(granted: Boolean, onRequestPermission: () -> Unit, onScanningChange: (Boolean) -> Unit) {
     var mode by remember { mutableStateOf(DocumentOutputMode.COLOR) }
-    var showStats by remember { mutableStateOf(true) }
+    var showStats by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var contract by remember { mutableStateOf<ScannedContract?>(null) }
     LaunchedEffect(scanning, contract) { onScanningChange(scanning || contract != null) }
@@ -75,23 +76,23 @@ internal fun ContractScannerScreen(granted: Boolean, onRequestPermission: () -> 
         when {
             contract != null -> ContractResult(contract!!, onNew = { contract!!.release(); contract = null })
             scanning && granted -> ScanWithStats(mode, showStats, onDone = { contract = it; scanning = false }, onCancel = { scanning = false })
-            else -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("A4 Contract Scanner", color = Color.White, fontSize = 22.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("Point the camera at each page. Pages are detected and captured automatically.", color = Color.LightGray, fontSize = 14.sp)
-                Spacer(Modifier.height(20.dp))
-                Text("Output mode", color = Color.White)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DocumentOutputMode.entries.forEach { m -> FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(m.name.lowercase()) }) }
-                }
+            // Dark, like the camera it opens (and legible behind the host's camera-style mode switch).
+            else -> androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides DarkPalette) { EmptyState(
+                Glyph.VIEWFINDER, "Contract documents",
+                "Scan the KYC form, the contract (pages 1–2, then 3–4) and the promissory note. Each document is recognised and checked automatically.",
+            ) {
+                val modes = DocumentOutputMode.entries
+                SegmentedControl(listOf("Color", "Grayscale", "Document"), modes.indexOf(mode), { mode = modes[it] }, Modifier.width(300.dp))
+                Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Performance overlay", color = Color.White, fontSize = 13.sp)
+                    Text("Performance overlay", color = LocalPalette.current.secondaryLabel, fontSize = 15.sp)
+                    Spacer(Modifier.width(10.dp))
                     Switch(checked = showStats, onCheckedChange = { showStats = it })
                 }
-                Spacer(Modifier.height(20.dp))
-                if (granted) Button(onClick = { scanning = true }) { Text("Start scanning") }
-                else Button(onClick = onRequestPermission) { Text("Grant camera permission") }
-            }
+                Spacer(Modifier.height(18.dp))
+                if (granted) PrimaryButton("Start Scanning", { scanning = true }, Modifier.width(280.dp), glyph = Glyph.CAMERA)
+                else PrimaryButton("Allow Camera", onRequestPermission, Modifier.width(280.dp))
+            } }
         }
     }
 }
@@ -112,7 +113,16 @@ private fun ScanWithStats(mode: DocumentOutputMode, showStats: Boolean, onDone: 
         scanner.events.collect { e -> if (e is A4ScannerEvent.PageCaptured) lastPageMs = e.timings.let { t -> "page: total ${t.totalMs.toInt()} ms (decode ${t.decodeMs.toInt()}, crop ${t.cropMs.toInt()}, enhance ${t.enhanceMs.toInt()}, encode ${t.encodeMs.toInt()})" } }
     }
     Box(Modifier.fillMaxSize()) {
-        A4ContractScannerView(scanner = scanner, onContractCompleted = onDone, onCancel = onCancel, modifier = Modifier.fillMaxSize())
+        // Emulator demo: photos in the app's files/contract-demo folder play as the camera (tap to switch photo).
+        val demoPhotos = remember {
+            context.getExternalFilesDir("contract-demo")?.listFiles()
+                ?.filter { it.extension.lowercase() in setOf("png", "jpg", "jpeg") }?.sortedBy { it.name }
+                ?.map { it.readBytes() }?.takeIf { it.isNotEmpty() }
+        }
+        A4ContractScannerView(
+            scanner = scanner, onContractCompleted = onDone, onCancel = onCancel, modifier = Modifier.fillMaxSize(),
+            cameraOptions = com.mylo.vision.a4.ui.A4CameraOptions(simulatedPhotos = demoPhotos),
+        )
         if (showStats) {
             val stats by scanner.frameStats.collectAsState()
             val status by scanner.status.collectAsState()

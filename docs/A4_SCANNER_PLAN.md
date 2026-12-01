@@ -325,3 +325,45 @@ real photos. Retrain when a form's printed layout changes, and add photos of new
 the same way. `A4ContractScannerConfig.documentTypes` (null = off) and `autoRotateRecognizedPages`
 control the feature; the shared scanner UI shows a checklist of the four documents (✓ captured, ×N
 duplicates), the recognised name after each capture and on the review screen.
+
+## Guided contract flow and the ID scanner's design (2026-12-01)
+
+**Order.** `A4ContractScannerConfig.documentSequence` (default `ContractDocumentTypes.ALL`):
+KYC form → contract pages 1–2 → contract pages 3–4 → promissory note. `null` = free scanning of any pages.
+`ContractScannerStatus.expectedDocument` is the document to scan now (the retaken page's type during a
+retake; captures still processing count as scanned); scanning stops with `ScanHint.ALL_DOCUMENTS_CAPTURED`.
+
+**Wrong document.** The page in view is recognised on the live frames (`DocumentClassifier.classify(frame, quad)`,
+page rectified to 440 px, every frame in guided mode; two consecutive frames must agree →
+`status.documentInView`). When it is another document than `expectedDocument`, the engine holds it with
+`ScanHint.WRONG_DOCUMENT` (no capture; red highlight, shake, reject haptic and "This is the promissory note —
+put it aside and scan the contract, pages 1–2"). A capture that still turns out to be another document (or,
+with `rejectUnrecognizedPages`, no known document) is not saved: `ContractScannerError.WrongDocument(expected, found)`.
+A recognised document that differs from the last capture also clears the duplicate guard at once: the two
+sides of the contract sheet (C1/C2) have similar coarse layouts and were taken for the same page.
+
+**Measured** (`GuidedSequenceFlowTest`, real photos replayed as hand-held live frames, per consumer: KYC, then
+the promissory note while C1 is expected, then C1, C2, PN): wrong document held 20/20 and never saved; pages never
+out of order; the whole sequence completed hands-free for 19/20. The 20th is the bent sheet (consumer_015)
+whose outline alternates between two candidates, so it never steadies for auto-capture (the user gets
+"Hold still" and the shutter).
+
+**Glare calibration.** On these 84 readable photos the glare check held 24 (29 %) forever: overhead office light
+covered up to 11 % of the page (median 0, 90th percentile 6.6 %) while GLARE fired above 2 %.
+`PageQualityConfig.maxGlareFraction` 0.04 → 0.30 (GLARE above 15 %); the synthetic tests now use a 20 % washed-out
+hotspot. Not yet validated against photos where glare really hides text.
+
+**UI.** The contract camera uses the ID scanner's `ScannerOverlay` (vision-ui): spring-tracked AR outline with
+dimmed surroundings, scan sweep, capture flash, success check, severity-coloured hint capsule, haptics
+(`cornerRounding = 0.012` for paper). Around it: frosted header with close, title, "Step 2 of 4", torch and a
+four-segment step tracker; iOS-style shutter bar. The success check is shown only after the page was verified in
+the background. Review: iOS inset-grouped checklist of the four documents (thumbnail, "Scanned" / "Not scanned
+yet" + Scan), preview labelled with the recognised document, rotate / retake / delete; Finish once all four are
+scanned. English and Arabic (RTL, Arabic-Indic digits). Light status-bar icons on Android while it is shown.
+
+**Testing without a camera.** `A4CameraOptions.simulatedPhotos` plays photos as the live camera (tap = next
+photo); the iOS sample uses `Documents/contract-demo` on the Simulator, the Android sample the app's
+`files/contract-demo` folder (`adb shell am start -n com.mylo.vision.sample/.MainActivity --ei mode 2` opens
+contract mode). Checked on the iPhone 17 Pro Simulator (English and Arabic) and the Android emulator. Note: the
+sample photos are ≈ 1400 px wide, so captured pages measure ≈ 1150 px and show "Low resolution" (floor 1200 px);
+an 8 MP phone capture puts the page at ≈ 2300 px.

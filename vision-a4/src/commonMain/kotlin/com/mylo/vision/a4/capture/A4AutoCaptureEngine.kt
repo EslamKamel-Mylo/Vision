@@ -151,16 +151,24 @@ public class A4AutoCaptureEngine(
     }
 
     /** Stop accepting automatic captures (e.g. max pages reached). Manual capture is refused too. */
-    public fun setBlocked(value: Boolean) {
+    public fun setBlocked(value: Boolean, hint: ScanHint = ScanHint.MAX_PAGES_REACHED) {
         blocked = value
+        blockedHint = hint
     }
+
+    private var blockedHint = ScanHint.MAX_PAGES_REACHED
 
     /**
      * One analysed frame.
      * @param signature content signature of the detected page (see [PageSignature]); enables the
      *   duplicate guard. Null disables it for this frame.
+     * @param wrongDocument the page in view was recognised as a different document than the one the
+     *   guided sequence expects: it is held (no capture) with [ScanHint.WRONG_DOCUMENT].
+     * @param differentDocument the page in view was recognised as another document than the last capture:
+     *   it is certainly a new page, so the duplicate guard is cleared at once (two different forms can
+     *   have similar coarse layouts, e.g. the two sides of one contract sheet).
      */
-    public fun onFrame(result: A4DetectionResult?, signature: FloatArray? = null): CaptureDecision {
+    public fun onFrame(result: A4DetectionResult?, signature: FloatArray? = null, wrongDocument: Boolean = false, differentDocument: Boolean = false): CaptureDecision {
         val now = clock()
         lastNow = now
         when (state) {
@@ -171,7 +179,7 @@ public class A4AutoCaptureEngine(
             }
             else -> Unit
         }
-        if (blocked) return set(SEARCHING, ScanHint.MAX_PAGES_REACHED, resetStability = true)
+        if (blocked) return set(SEARCHING, blockedHint, resetStability = true)
 
         if (result == null || result.confidence < config.minimumConfidence) {
             lostFrames++
@@ -184,6 +192,10 @@ public class A4AutoCaptureEngine(
         }
         lostFrames = 0
 
+        if (differentDocument && lastCapturedSignature != null) {
+            lastCapturedSignature = null; differentPageFrames = 0
+            stability.reset()
+        }
         val prior = lastCapturedSignature
         if (prior != null && signature != null) {
             if (PageSignature.correlation(prior, signature) >= config.samePageCorrelation) {
@@ -203,6 +215,7 @@ public class A4AutoCaptureEngine(
         }
 
         if (!result.isComplete) return set(DOCUMENT_INCOMPLETE, ScanHint.SHOW_WHOLE_PAGE, resetStability = true)
+        if (wrongDocument) return set(DOCUMENT_DETECTED, ScanHint.WRONG_DOCUMENT, resetStability = true)
 
         val stable = stability.update(result, now)
         val quality = result.quality

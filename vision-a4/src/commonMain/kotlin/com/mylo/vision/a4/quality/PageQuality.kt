@@ -48,8 +48,13 @@ public data class PageQualityConfig(
     /** Glare: luminance treated as saturated, and how much brighter than the paper a hotspot must be. */
     val glareSaturation: Int = 250,
     val glareMinExcess: Float = 12f,
-    /** Fraction of the page covered by glare at which glareScore reaches 0. */
-    val maxGlareFraction: Float = 0.04f,
+    /**
+     * Fraction of the page covered by glare at which glareScore reaches 0 (GLARE is reported at half of
+     * it with the default [minimumGlare]). Calibrated on 84 real contract photos that were all readable:
+     * overhead office light covered up to 11 % of the page (median 0, 90th percentile 6.6 %); the former
+     * 4 % (GLARE above 2 %) held 24 of them forever. 0.30 reports GLARE above 15 %.
+     */
+    val maxGlareFraction: Float = 0.30f,
     /** A block is shadowed when its paper level is below this fraction of the page's bright paper level. */
     val shadowRatio: Float = 0.70f,
     /** Fraction of the page in shadow at which shadowScore reaches 0. */

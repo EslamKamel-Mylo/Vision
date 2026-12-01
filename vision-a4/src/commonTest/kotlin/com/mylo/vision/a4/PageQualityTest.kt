@@ -101,7 +101,8 @@ class PageQualityTest {
 
     @Test fun specularHotspotIsGlare() {
         val q = evaluate(clean().mapPixels { x, y, v ->
-            val dx = (x - 750f) / 220f; val dy = (y - 700f) / 260f
+            // ≈ 20 % of the page washed out (GLARE is reported above 15 %; real overhead light reached 11 %).
+            val dx = (x - 750f) / 360f; val dy = (y - 900f) / 420f
             if (dx * dx + dy * dy <= 1f) 255 else v
         })
         assertTrue(PageQualityIssue.GLARE in q.issues, "issues ${q.issues} glare=${q.glareScore}")
@@ -153,7 +154,7 @@ class PageQualityTest {
 
     @Test fun cropperRejectsGlare() {
         val img = clean().mapPixels { x, y, v ->
-            val dx = (x - 750f) / 220f; val dy = (y - 1100f) / 260f
+            val dx = (x - 750f) / 360f; val dy = (y - 1100f) / 420f
             if (dx * dx + dy * dy <= 1f) 255 else v
         }
         val r = A4PageCropper().crop(A4Synthetic.toRgb(img))

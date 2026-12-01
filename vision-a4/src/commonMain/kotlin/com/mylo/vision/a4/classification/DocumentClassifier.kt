@@ -1,6 +1,12 @@
 package com.mylo.vision.a4.classification
 
+import com.mylo.vision.cv.KotlinPerspectiveWarper
+import com.mylo.vision.cv.PerspectiveWarper
 import com.mylo.vision.image.GrayImage
+import com.mylo.vision.image.LumaSource
+import com.mylo.vision.model.Point
+import com.mylo.vision.model.Quad
+import kotlin.math.sqrt
 import com.mylo.vision.image.ImageOps
 import com.mylo.vision.image.RgbImage
 import kotlin.io.encoding.Base64
@@ -101,6 +107,20 @@ public class DocumentClassifier(public val model: DocumentTypeModel) {
 
     public fun classify(page: GrayImage): DocumentClassification = classify(PageFingerprint.compute(page))
 
+    /**
+     * Classifies the page outlined by [quadPx] (pixels, TL TR BR BL) directly on a live frame: the page
+     * is rectified to ≈ 440 px on its long side (enough for the 40 x 28 grid) and fingerprinted.
+     */
+    public fun classify(source: LumaSource, quadPx: Quad, warper: PerspectiveWarper = KotlinPerspectiveWarper): DocumentClassification {
+        val c = quadPx.corners
+        fun d(a: Point, b: Point) = sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y))
+        val w = (d(c[0], c[1]) + d(c[3], c[2])) / 2f
+        val h = (d(c[0], c[3]) + d(c[1], c[2])) / 2f
+        val long = LIVE_LONG_SIDE; val short = (LIVE_LONG_SIDE / 1.4142f).roundToInt()
+        val page = if (w >= h) warper.warpLuma(source, quadPx, long, short) else warper.warpLuma(source, quadPx, short, long)
+        return classify(page).also { page.data.fill(0) }
+    }
+
     public fun classify(fp: Fingerprint): DocumentClassification {
         // Best score per type over all its templates and the four rotations.
         val best = HashMap<String, Pair<Float, Int>>()
@@ -134,5 +154,6 @@ public class DocumentClassifier(public val model: DocumentTypeModel) {
 
     private companion object {
         val ROTATIONS = intArrayOf(0, 90, 180, 270)
+        const val LIVE_LONG_SIDE = 440
     }
 }

@@ -123,7 +123,8 @@ private fun App(scannerFactory: () -> EgyptianIdScanner) {
     var side by remember { mutableIntStateOf(0) }
     var showCorners by remember { mutableStateOf(false) }
     // Which scanner is shown (0 ID card, 1 NID check drop-in, 2 contract). Saved: NID check rotates the Activity.
-    var mode by rememberSaveable { mutableIntStateOf(0) }
+    // `adb shell am start -n com.mylo.vision.sample/.MainActivity --ei mode 2` opens a mode directly (automated tests).
+    var mode by rememberSaveable { mutableIntStateOf((context as? android.app.Activity)?.intent?.getIntExtra("mode", 0) ?: 0) }
     val contractMode = mode == MODE_CONTRACT
     // Only the NID check bench (tablet use in mylo-workspace) follows the device orientation.
     val activity = context as? android.app.Activity

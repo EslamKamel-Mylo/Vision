@@ -40,6 +40,13 @@ public enum class ScanHint {
     /** The page in view is the one just captured: turn to / place the next page. */
     NEXT_PAGE,
     MAX_PAGES_REACHED,
+    /**
+     * Guided sequence: the page in view is a different document than the one expected next
+     * ([ContractScannerStatus.expectedDocument] vs [ContractScannerStatus.documentInView]).
+     */
+    WRONG_DOCUMENT,
+    /** Guided sequence: every expected document has been captured. */
+    ALL_DOCUMENTS_CAPTURED,
 }
 
 /**
@@ -52,6 +59,10 @@ public data class ContractScannerStatus(
     val stabilityProgress: Float = 0f,
     val pageCount: Int = 0,
     val error: ContractScannerError? = null,
+    /** Guided sequence: the document type to scan now (null = free scanning or sequence complete). */
+    val expectedDocument: String? = null,
+    /** Document type recognised on the live page in view (null = none / not recognised yet). */
+    val documentInView: String? = null,
 )
 
 public sealed class ContractScannerError(public val message: String, public val retryable: Boolean) {
@@ -62,6 +73,12 @@ public sealed class ContractScannerError(public val message: String, public val 
     public class StorageFailed(reason: String) : ContractScannerError("Page storage failed: $reason", false)
     public data object MaxPagesReached : ContractScannerError("Maximum number of pages reached", false)
     public data object SessionClosed : ContractScannerError("Scanning session is closed", false)
+    /**
+     * Guided sequence: the captured page is not the expected document. [found] is the recognised type,
+     * or null when the page matched no known document. The page is not added.
+     */
+    public class WrongDocument(public val expected: String, public val found: String?) :
+        ContractScannerError("Expected document $expected but the page is ${found ?: "not recognised"}", true)
 }
 
 /** Output encoding. */

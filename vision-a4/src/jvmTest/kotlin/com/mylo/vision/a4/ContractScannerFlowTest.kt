@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.math.sqrt
 import kotlin.test.Test
+import kotlin.test.assertIs
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -46,8 +47,10 @@ class ContractScannerFlowTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private fun newScanner() = DefaultA4ContractScanner(
-        A4ContractScannerConfig(outputMode = DocumentOutputMode.DOCUMENT),
+    /** Free scanning (synthetic pages are no known document); [guided] uses the default KYC → C1 → C2 → PN sequence. */
+    private fun newScanner(guided: Boolean = false) = DefaultA4ContractScanner(
+        if (guided) A4ContractScannerConfig(outputMode = DocumentOutputMode.DOCUMENT)
+        else A4ContractScannerConfig(outputMode = DocumentOutputMode.DOCUMENT, documentSequence = null),
         scope, KotlinVisionBackend, clock = { clock },
     )
 
@@ -67,6 +70,25 @@ class ContractScannerFlowTest {
             if (state.value == ContractScannerState.CAPTURING) return i + 1
         }
         error("no capture after $max frames; status=${status.value}")
+    }
+
+    /** Guided mode: a page that is not the expected document is rejected and the KYC is still asked for. */
+    @Test fun guidedModeRejectsAPageThatIsNotTheExpectedDocument() = test {
+        val scanner = newScanner(guided = true)
+        val events = ArrayList<A4ScannerEvent>()
+        scope.launch { scanner.events.collect { synchronized(events) { events += it } } }
+        delay(100)
+        scanner.startScanning()
+        assertEquals(com.mylo.vision.a4.classification.ContractDocumentTypes.KYC, scanner.status.value.expectedDocument)
+        scanner.feedUntilCapture(liveFrame(1))
+        scanner.onCaptured(capture(1))
+        awaitUntil("rejection") { synchronized(events) { events.any { it is A4ScannerEvent.CaptureRejected } } }
+        val error = (events.first { it is A4ScannerEvent.CaptureRejected } as A4ScannerEvent.CaptureRejected).error
+        val wrong = assertIs<com.mylo.vision.a4.model.ContractScannerError.WrongDocument>(error)
+        assertEquals(com.mylo.vision.a4.classification.ContractDocumentTypes.KYC, wrong.expected)
+        assertEquals(null, wrong.found)
+        assertEquals(0, scanner.pages.value.size)
+        assertEquals(com.mylo.vision.a4.classification.ContractDocumentTypes.KYC, scanner.status.value.expectedDocument)
     }
 
     @Test fun multiPageContractEndToEnd() = test {

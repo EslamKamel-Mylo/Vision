@@ -41,7 +41,10 @@ struct ContentView: View {
                         Text("Color").tag("COLOR"); Text("Grayscale").tag("GRAYSCALE"); Text("Document").tag("DOCUMENT")
                     }.pickerStyle(.segmented)
                     #if targetEnvironment(simulator)
-                    Text("The Simulator has no camera: run on an iPhone to scan.").font(.footnote).foregroundStyle(.orange)
+                    Text(ScannerView.demoPhotosAvailable
+                         ? "Simulator: photos in Documents/contract-demo play as the camera (tap to switch photo)."
+                         : "The Simulator has no camera: run on an iPhone, or copy photos to Documents/contract-demo.")
+                        .font(.footnote).foregroundStyle(.orange)
                     #endif
                     Button("Start scanning") { scanning = true }.buttonStyle(.borderedProminent)
                 }
@@ -61,9 +64,27 @@ struct ScannerView: UIViewControllerRepresentable {
     let onCompleted: (ScannedContract) -> Void
     let onCancelled: () -> Void
 
+    /// Simulator only: photos copied to the app's Documents/contract-demo play as the camera.
+    static var demoDirectory: String {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("contract-demo").path
+    }
+    static var demoPhotosAvailable: Bool {
+        #if targetEnvironment(simulator)
+        return !((try? FileManager.default.contentsOfDirectory(atPath: demoDirectory)) ?? []).isEmpty
+        #else
+        return false
+        #endif
+    }
+
     func makeUIViewController(context: Context) -> UIViewController {
-        A4IosInteropKt.A4ContractScannerViewController(
-            config: A4IosInteropKt.defaultContractConfig(mode: mode),
+        let config = A4IosInteropKt.defaultContractConfig(mode: mode)
+        if ScannerView.demoPhotosAvailable {
+            return A4IosInteropKt.A4ContractScannerDemoViewController(
+                config: config, photosDirectory: ScannerView.demoDirectory,
+                onCompleted: { onCompleted($0) }, onCancelled: { onCancelled() })
+        }
+        return A4IosInteropKt.A4ContractScannerViewController(
+            config: config,
             onCompleted: { onCompleted($0) },
             onCancelled: { onCancelled() }
         )

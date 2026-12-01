@@ -73,12 +73,31 @@ public data class A4ContractScannerConfig(
     val documentTypes: DocumentTypeModel? = ContractDocumentTypes.model,
     /** Rotate recognised pages upright (e.g. a promissory note photographed sideways or upside down). */
     val autoRotateRecognizedPages: Boolean = true,
+    /**
+     * Guided scanning: the documents to scan, in order (ids of [documentTypes]). The scanner asks for
+     * one document at a time (`ContractScannerStatus.expectedDocument`), recognises the page in view on
+     * the live frames and does not capture a different document (`ScanHint.WRONG_DOCUMENT`); a capture
+     * that still turns out to be another document is rejected with `ContractScannerError.WrongDocument`.
+     * Scanning stops when every document is captured. Null = free scanning of any pages.
+     */
+    val documentSequence: List<String>? = ContractDocumentTypes.ALL,
+    /**
+     * Guided scanning: also reject captures that match no known document. False adds them as extra pages
+     * (they do not count towards the sequence).
+     */
+    val rejectUnrecognizedPages: Boolean = true,
 ) {
     init {
         require(maxPages in 1..1000) { "maxPages must be 1..1000" }
         require(outputQuality in 1..100) { "outputQuality must be 1..100" }
         require(liveQualityEveryNthFrame >= 1)
+        require(documentSequence == null || (documentTypes != null && documentSequence.all { it in documentTypes.typeIds })) {
+            "documentSequence needs documentTypes that know every id in it"
+        }
     }
+
+    /** True when the scanner asks for the documents of [documentSequence] one by one. */
+    val isGuided: Boolean get() = !documentSequence.isNullOrEmpty()
 }
 
 /** Events that are not state (one-shot). */

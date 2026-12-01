@@ -240,9 +240,11 @@ public fun ScannerOverlay(
     reducedEffects: Boolean = false,
     /** Haptic ticks: a light tick when the card locks, a confirmation on success, a rejection on errors. */
     hapticFeedback: Boolean = true,
+    /** Corner radius of the highlight as a fraction of the document's shortest edge (ID card 0.055; paper ≈ 0.012). */
+    cornerRounding: Float = 0.055f,
 ) {
     Box(modifier.fillMaxSize()) {
-        if (showDocumentHighlight) DocumentHighlight(status, reducedEffects, hapticFeedback)
+        if (showDocumentHighlight) DocumentHighlight(status, reducedEffects, hapticFeedback, cornerRounding)
         val detection = status.detection
         if (showDebugCorners && detection != null) DebugOutline(detection)
         if (!showStatusCapsule) return@Box
@@ -380,7 +382,7 @@ private class QuadTracker {
 }
 
 @Composable
-private fun DocumentHighlight(status: ScannerStatus, reducedEffects: Boolean, haptics: Boolean) {
+private fun DocumentHighlight(status: ScannerStatus, reducedEffects: Boolean, haptics: Boolean, cornerRounding: Float) {
     val tracker = remember { QuadTracker() }
     if (haptics) ScanHaptics(status)
     val latest = rememberUpdatedState(status)
@@ -416,7 +418,7 @@ private fun DocumentHighlight(status: ScannerStatus, reducedEffects: Boolean, ha
             unit * (sin(shakeT * 2f * PI.toFloat() * 7f) * along.length() * 0.025f * (1f - shakeT / 0.45f))
         } else Offset.Zero
         val p = raw.map { it + shake }
-        drawHighlight(p, tracker, now, reducedEffects)
+        drawHighlight(p, tracker, now, reducedEffects, cornerRounding)
     }
 }
 
@@ -440,11 +442,11 @@ private fun ScanHaptics(status: ScannerStatus) {
     }
 }
 
-private fun DrawScope.drawHighlight(p: List<Offset>, t: QuadTracker, nowNs: Long, reduced: Boolean) {
+private fun DrawScope.drawHighlight(p: List<Offset>, t: QuadTracker, nowNs: Long, reduced: Boolean, rounding: Float) {
     val a = t.alpha
     val tint = Color(t.r, t.g, t.b)
     val minEdge = (0 until 4).minOf { (p[(it + 1) % 4] - p[it]).length() }
-    val radius = minEdge * 0.055f
+    val radius = minEdge * rounding
     val card = roundedQuad(p, radius)
 
     // 1. Dim everything except the card (camera-app style focus).

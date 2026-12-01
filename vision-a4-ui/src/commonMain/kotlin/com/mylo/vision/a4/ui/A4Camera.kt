@@ -18,6 +18,11 @@ public data class A4CameraOptions(
      */
     val captureWidth: Int = 3264,
     val captureHeight: Int = 2448,
+    /**
+     * **Testing/demo only.** When set, no camera is opened: these encoded photos are played as the live
+     * feed (tap to show the next one) and used as captures. For simulators and emulators.
+     */
+    val simulatedPhotos: List<ByteArray>? = null,
 )
 
 /** Handle to the running camera (torch, focus). */
@@ -46,3 +51,10 @@ public expect fun A4CameraPreview(
 
 /** Decodes an encoded image (JPEG/PNG) to an [ImageBitmap], downsampled so its long side ≤ [maxSide]. */
 public expect fun decodeImageBitmap(bytes: ByteArray, maxSide: Int): ImageBitmap?
+
+/**
+ * Light status-bar content while the (always dark) scanner is on screen; the host's setting is restored
+ * when it leaves. Android only; on iOS the hosting view controller owns the status bar style.
+ */
+@Composable
+internal expect fun LightStatusBarContent()

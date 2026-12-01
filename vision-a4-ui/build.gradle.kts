@@ -7,7 +7,9 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
 }
 
-// Dedicated A4 contract scanner UI + camera drivers. Independent from :vision-ui (ID scanner UI).
+// Dedicated A4 contract scanner UI + camera drivers. Shares the ID scanner's AR overlay and hint capsule
+// (:vision-ui ScannerOverlay) so both scanners look and behave the same; unused ID camera code is stripped
+// by R8 (Android) and Kotlin/Native dead-code elimination (iOS).
 kotlin {
     explicitApi()
     jvmToolchain(17)
@@ -25,9 +27,11 @@ kotlin {
         commonMain.dependencies {
             api(project(":vision-a4"))
             api(project(":vision-core"))
+            implementation(project(":vision-ui"))
             implementation(libs.kotlinx.coroutines.core)
             implementation(compose.runtime)
             implementation(compose.foundation)
+            implementation(compose.animation)
             implementation(compose.material3)
             implementation(compose.ui)
         }
