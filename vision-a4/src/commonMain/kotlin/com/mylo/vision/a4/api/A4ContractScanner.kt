@@ -1,6 +1,8 @@
 package com.mylo.vision.a4.api
 
 import com.mylo.vision.a4.capture.A4AutoCaptureConfig
+import com.mylo.vision.a4.classification.ContractDocumentTypes
+import com.mylo.vision.a4.classification.DocumentTypeModel
 import com.mylo.vision.a4.model.A4DetectionResult
 import com.mylo.vision.a4.model.ContractScannerError
 import com.mylo.vision.a4.model.ContractScannerState
@@ -64,6 +66,13 @@ public data class A4ContractScannerConfig(
     val recheckQualityOnCapture: Boolean = false,
     /** Run the page-quality check on every Nth live frame while far from capture (1 = every frame). */
     val liveQualityEveryNthFrame: Int = 3,
+    /**
+     * Known document layouts recognised on every captured page (`ScannedPage.documentType`). Defaults to
+     * the Mylo contract pack ([ContractDocumentTypes]); null turns recognition off.
+     */
+    val documentTypes: DocumentTypeModel? = ContractDocumentTypes.model,
+    /** Rotate recognised pages upright (e.g. a promissory note photographed sideways or upside down). */
+    val autoRotateRecognizedPages: Boolean = true,
 ) {
     init {
         require(maxPages in 1..1000) { "maxPages must be 1..1000" }

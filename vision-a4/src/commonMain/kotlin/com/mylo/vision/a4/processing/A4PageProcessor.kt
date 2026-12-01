@@ -1,6 +1,9 @@
 package com.mylo.vision.a4.processing
 
+import com.mylo.vision.a4.classification.DocumentClassification
+import com.mylo.vision.a4.classification.DocumentClassifier
 import com.mylo.vision.a4.model.A4DetectionResult
+import com.mylo.vision.image.GrayImage
 import com.mylo.vision.a4.model.DocumentOutputMode
 import com.mylo.vision.a4.model.ImageFormat
 import com.mylo.vision.a4.model.PageOrientation
@@ -66,6 +69,10 @@ public class A4PageProcessor(
      * good pages. Problems found on the still are reported in the page's quality.
      */
     private val recheckQualityOnCapture: Boolean = false,
+    /** Recognises the document type of cropped pages (null = off). */
+    private val classifier: DocumentClassifier? = null,
+    /** Rotate recognised pages upright. */
+    private val autoRotateRecognized: Boolean = true,
     backend: VisionBackend = KotlinVisionBackend,
     private val codec: ImageCodec = platformImageCodec(),
 ) {
@@ -86,7 +93,7 @@ public class A4PageProcessor(
         try {
             val result = cropper.crop(image, hint, enforceQuality = !manual && recheckQualityOnCapture)
             val cropMs = lapMs()
-            val page: RgbImage; val orientation: PageOrientation; val quality: com.mylo.vision.a4.model.PageQuality; val uncropped: Boolean; var cropTimings: CropTimings? = null
+            var page: RgbImage; var orientation: PageOrientation; val quality: com.mylo.vision.a4.model.PageQuality; val uncropped: Boolean; var cropTimings: CropTimings? = null
             var bounds: com.mylo.vision.model.Rect? = null
             when {
                 result is A4CropResult.Success -> {
@@ -103,6 +110,17 @@ public class A4PageProcessor(
                 }
                 else -> return PageProcessingResult.Failure((result as A4CropResult.Failure).error)
             }
+            // Document type + upright rotation, measured on the page itself (padding excluded).
+            val match = if (uncropped) null else classifier?.let { c -> classify(c, page, bounds) }
+            var rotatedBy = 0
+            if (match?.typeId != null && autoRotateRecognized && match.rotationDegrees != 0) {
+                val upright = DocumentEnhancer.rotate(page, match.rotationDegrees)
+                bounds = bounds?.let { rotateRect(it, page.width, page.height, match.rotationDegrees) }
+                page.wipe()
+                page = upright
+                orientation = if (page.height >= page.width) PageOrientation.PORTRAIT else PageOrientation.LANDSCAPE
+                rotatedBy = match.rotationDegrees
+            }
             val textLines = if (uncropped) TextLineDirection.UNKNOWN else DocumentEnhancer.textLineDirection(page)
             val enhanced = DocumentEnhancer.enhance(page, output.mode, output.enhancement)
             val enhanceMs = lapMs()
@@ -115,6 +133,7 @@ public class A4PageProcessor(
                 quality = quality, format = output.format, outputMode = output.mode, thumbnail = thumb,
                 textLines = textLines, isUncropped = uncropped, original = if (output.keepOriginalImage) captured.copyOf() else null,
                 pageBounds = bounds,
+                documentType = match?.typeId, documentTypeScore = match?.score?.coerceAtLeast(0f) ?: 0f, autoRotatedDegrees = rotatedBy,
             )
             if (enhanced !== page) enhanced.wipe()
             page.wipe()
@@ -123,6 +142,19 @@ public class A4PageProcessor(
         } finally {
             image.wipe()
         }
+    }
+
+    /** Classifies the page inside [bounds] (the padded output's page rectangle) on a small copy. */
+    private fun classify(c: DocumentClassifier, padded: RgbImage, bounds: com.mylo.vision.model.Rect?): DocumentClassification {
+        val small = DocumentEnhancer.fit(padded, 720)
+        val s = small.width.toFloat() / padded.width
+        val b = bounds ?: com.mylo.vision.model.Rect(0f, 0f, padded.width.toFloat(), padded.height.toFloat())
+        val x0 = (b.left * s).toInt().coerceIn(0, small.width - 1); val y0 = (b.top * s).toInt().coerceIn(0, small.height - 1)
+        val x1 = (b.right * s).toInt().coerceIn(x0 + 1, small.width); val y1 = (b.bottom * s).toInt().coerceIn(y0 + 1, small.height)
+        val w = x1 - x0; val h = y1 - y0
+        val tight = GrayImage(w, h, ByteArray(w * h) { i -> RgbImage.luma(small.pixels[(y0 + i / w) * small.width + x0 + i % w]).toByte() })
+        if (small !== padded) small.wipe()
+        return c.classify(tight).also { tight.data.fill(0) }
     }
 
     /** Small JPEG for review screens. */
@@ -144,3 +176,12 @@ public class A4PageProcessor(
 }
 
 public class RotatedPage(public val image: ByteArray, public val width: Int, public val height: Int, public val thumbnail: ByteArray)
+
+/** [r] (inside a w x h image) after rotating the image clockwise by [degrees] (multiple of 90). */
+internal fun rotateRect(r: com.mylo.vision.model.Rect, w: Int, h: Int, degrees: Int): com.mylo.vision.model.Rect =
+    when (((degrees % 360) + 360) % 360) {
+        90 -> com.mylo.vision.model.Rect(h - r.bottom, r.left, h - r.top, r.right)
+        180 -> com.mylo.vision.model.Rect(w - r.right, h - r.bottom, w - r.left, h - r.top)
+        270 -> com.mylo.vision.model.Rect(r.top, w - r.right, r.bottom, w - r.left)
+        else -> r
+    }

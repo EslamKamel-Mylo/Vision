@@ -86,7 +86,8 @@ struct ResultView: View {
                             Image(uiImage: img).resizable().scaledToFit().frame(width: 70, height: 100)
                         }
                         VStack(alignment: .leading) {
-                            Text("Page \(index + 1): \(page.width)×\(page.height)")
+                            Text("Page \(index + 1): \(page.documentType ?? "Unrecognised")")
+                            Text("\(page.width)×\(page.height)\(page.autoRotatedDegrees != 0 ? " · turned \(page.autoRotatedDegrees)°" : "")").font(.caption).foregroundStyle(.secondary)
                             Text(String(format: "quality %.2f", page.quality.overallScore)).font(.caption).foregroundStyle(.secondary)
                         }
                     }

@@ -3,6 +3,7 @@ package com.mylo.vision.a4.api
 import com.mylo.vision.a4.capture.A4AutoCaptureEngine
 import com.mylo.vision.a4.capture.CaptureDecision
 import com.mylo.vision.a4.capture.PageSignature
+import com.mylo.vision.a4.classification.DocumentClassifier
 import com.mylo.vision.a4.detection.A4PageDetector
 import com.mylo.vision.a4.detection.A4SourceKind
 import com.mylo.vision.a4.model.A4DetectionResult
@@ -71,6 +72,8 @@ public class DefaultA4ContractScanner(
         ),
         manualFallbackToFullImage = config.manualCaptureFallbackToFullImage,
         recheckQualityOnCapture = config.recheckQualityOnCapture,
+        classifier = config.documentTypes?.let(::DocumentClassifier),
+        autoRotateRecognized = config.autoRotateRecognizedPages,
         backend = backend, codec = codec,
     )
     private val pdf = PdfExporter(codec, io)
@@ -279,16 +282,11 @@ public class DefaultA4ContractScanner(
         session.updatePageImage(pageId, rotated.image, rotated.width, rotated.height, orientation, rotated.thumbnail, rotateBounds(page.pageBounds, page.width, page.height, degrees))
     }
 
+    private fun rotateBounds(r: com.mylo.vision.model.Rect, w: Int, h: Int, degrees: Int): com.mylo.vision.model.Rect =
+        com.mylo.vision.a4.processing.rotateRect(r, w, h, degrees)
+
     override fun getPages(): List<ScannedPage> = session.getPages()
 
-    /** The page rectangle after rotating a w x h image clockwise by [degrees] (multiple of 90). */
-    private fun rotateBounds(r: com.mylo.vision.model.Rect, w: Int, h: Int, degrees: Int): com.mylo.vision.model.Rect =
-        when (((degrees % 360) + 360) % 360) {
-            90 -> com.mylo.vision.model.Rect(h - r.bottom, r.left, h - r.top, r.right)
-            180 -> com.mylo.vision.model.Rect(w - r.right, h - r.bottom, w - r.left, h - r.top)
-            270 -> com.mylo.vision.model.Rect(r.top, w - r.right, r.bottom, w - r.left)
-            else -> r
-        }
 
     override suspend fun completeContract(): ScannedContract {
         processingJob?.join() // the chain: waits for every pending page

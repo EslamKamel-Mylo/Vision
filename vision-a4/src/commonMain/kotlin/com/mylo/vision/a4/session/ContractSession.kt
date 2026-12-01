@@ -34,6 +34,11 @@ public class NewPage(
     public val original: ByteArray? = null,
     /** Page position inside [image] in pixels (null = the whole image). */
     public val pageBounds: com.mylo.vision.model.Rect? = null,
+    /** Recognised document type id (null = unknown / recognition off). */
+    public val documentType: String? = null,
+    public val documentTypeScore: Float = 0f,
+    /** Clockwise rotation already applied to make the recognised page upright. */
+    public val autoRotatedDegrees: Int = 0,
 )
 
 public class SessionException(message: String) : IllegalStateException(message)
@@ -174,6 +179,7 @@ public class ContractSession(
             newId(), page.width, page.height, page.orientation, page.quality, page.format, page.outputMode,
             page.thumbnail, page.textLines, page.isUncropped, imageKey, originalKey, store,
             page.pageBounds ?: com.mylo.vision.model.Rect(0f, 0f, page.width.toFloat(), page.height.toFloat()),
+            page.documentType, page.documentTypeScore, page.autoRotatedDegrees,
         )
     }
 

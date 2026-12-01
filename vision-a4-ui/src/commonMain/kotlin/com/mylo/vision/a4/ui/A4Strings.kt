@@ -1,5 +1,6 @@
 package com.mylo.vision.a4.ui
 
+import com.mylo.vision.a4.classification.ContractDocumentTypes
 import com.mylo.vision.a4.model.ContractScannerError
 import com.mylo.vision.a4.model.ContractScannerState
 import com.mylo.vision.a4.model.ContractScannerStatus
@@ -26,6 +27,32 @@ internal class A4Strings(val language: ScannerLanguage) {
     val retake get() = t("Retake", "إعادة التصوير")
     val delete get() = t("Delete", "حذف")
     val add get() = t("+ Add", "+ إضافة")
+
+    /** Name of a recognised document type (ids of `ContractDocumentTypes`; other ids are shown as is). */
+    fun documentName(typeId: String?): String = when (typeId) {
+        null -> t("Unrecognised page", "صفحة غير معروفة")
+        ContractDocumentTypes.KYC -> t("KYC form", "نموذج اعرف عميلك")
+        ContractDocumentTypes.CONTRACT_1 -> t("Contract p. 1–2", "العقد ص ${n(1)}–${n(2)}")
+        ContractDocumentTypes.CONTRACT_2 -> t("Contract p. 3–4", "العقد ص ${n(3)}–${n(4)}")
+        ContractDocumentTypes.PROMISSORY_NOTE -> t("Promissory note", "سند إذن")
+        else -> typeId
+    }
+
+    /** Short label for thumbnails and checklist chips. */
+    fun documentShort(typeId: String?): String = when (typeId) {
+        null -> "?"
+        ContractDocumentTypes.KYC -> "KYC"
+        ContractDocumentTypes.CONTRACT_1 -> t("Contract 1", "العقد ${n(1)}")
+        ContractDocumentTypes.CONTRACT_2 -> t("Contract 2", "العقد ${n(2)}")
+        ContractDocumentTypes.PROMISSORY_NOTE -> t("Note", "سند إذن")
+        else -> typeId
+    }
+
+    fun captured(typeId: String?) =
+        if (typeId == null) t("Page captured (not recognised)", "تم تصوير الصفحة (غير معروفة)")
+        else t("Captured: ${documentName(typeId)}", "تم تصوير: ${documentName(typeId)}")
+
+    val autoRotated get() = t("Turned upright automatically", "تم تعديل الاتجاه تلقائيًا")
 
     fun number(value: Int) = n(value)
     fun page(index: Int) = t("Page ${n(index)}", "صفحة ${n(index)}")

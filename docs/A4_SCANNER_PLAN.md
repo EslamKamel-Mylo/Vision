@@ -267,3 +267,61 @@ reports problems. Hard floor 600 px (600–1200 px kept, `LOW_RESOLUTION` report
 (`recheckQualityOnCapture`); the live outline is used when re-detection fails, disagrees by > 8 % of the
 diagonal, or is incomplete while the live one is complete. Rejections stay on screen for 3 s.
 Result: 8/8 captured photos produce a correctly cropped page.
+
+## Document-type recognition (2026-12-01)
+
+Every captured page is now recognised as one of the four documents of a Mylo consumer contract pack and
+turned upright: `ScannedPage.documentType` (`ContractDocumentTypes.KYC`, `CONTRACT_1`, `CONTRACT_2`,
+`PROMISSORY_NOTE`, or null = not recognised), `documentTypeScore`, `autoRotatedDegrees`.
+
+| id | Document | Sheet as photographed |
+|---|---|---|
+| `KYC` | Know-your-customer form (نموذج اعرف عميلك) | A3 spread, pages 1–2 |
+| `C1` | Murabaha financing contract, pages 1–2 | A3 spread |
+| `C2` | Contract pages 3–4 (signatures, stamp) | A3 spread |
+| `PN` | Promissory note (سند إذن) | A4 portrait, usually photographed sideways |
+
+An A3 spread is also √2, so the existing A4 detector finds it unchanged (baseline: outline correct on
+84/84 photos, checked by eye).
+
+**Method.** `PageFingerprint`: the rectified page on a 40 × 28 grid (≈ 1 cm cells on A3), ink density
+relative to the local paper level (90th percentile per 2 × 2 cells, max over neighbours), square-rooted,
+standardised. `DocumentClassifier` correlates it, in all four rotations, with one template per type and
+returns the best type, the rotation that makes it upright, its score and the margin over the next type.
+Accepted when score ≥ 0.45 and margin ≥ 0.10. Pure Kotlin (same code on Android, iOS, JVM), no ML
+runtime; the model is 4 × 1120 int8 values in `MyloContractModelData.kt` (≈ 6 KB). A learned CNN was
+not needed: the forms are fixed print, so their layout alone separates them; handwriting, stamps and
+lighting only lower the score.
+
+**Training.** `ContractModelTrainer` (jvmTest) crops every labelled photo with the production cropper,
+fingerprints it, aligns each sample to its type's upright orientation (seeded by one hand-checked sample
+per type, refined against the class mean), and writes the class means as the model:
+
+```
+./gradlew :vision-a4:jvmTest --tests '*ContractModelTrainer*' \
+  -Pa4.dataset.dir="<Consumers Contracts>" \
+  -Pa4.model.out="$PWD/vision-a4/src/commonMain/kotlin/com/mylo/vision/a4/classification/MyloContractModelData.kt" \
+  [-Pa4.debug.dir=<out>]   # writes the upright crops for checking the orientation labels by eye
+```
+
+Dataset layout: `<dir>/<consumer>/…_<KYC|PN|C1|C2>_….png`; the consumer folder is the validation group.
+The photos contain personal data and are **never committed**.
+
+**Results** (84 photos, 20 consumers, 21 per type; desk, glare and handwriting vary):
+
+| Check | Result |
+|---|---|
+| Leave-one-consumer-out, type | 84/84 |
+| Leave-one-consumer-out, upright rotation | 84/84 (PN: 20 needed 270°, 1 needed 90°) |
+| Correct-type score | 0.57–0.96, median 0.91 |
+| Margin over the next type | ≥ 0.17, median 0.36 (closest pair: KYC ↔ C1) |
+| Non-contract pages (generic letter, one half of a spread, blank) | ≤ 0.25 → rejected |
+| End to end through `A4PageProcessor` (`ContractTypeDatasetTest`), photos as taken | 84/84 type, all outputs upright |
+| Same photos turned 90/180/270° | 334/336; both misses are one bent KYC/C1 sheet where the turned photo made the *page detector* choose a different outline (crop, not recognition) |
+| Cost | classification is a few ms on the JVM; full capture processing median ≈ 90–130 ms (JVM) |
+
+KYC/C1/C2 were never photographed upside down; 180° is covered by the turned-photo check above, not by
+real photos. Retrain when a form's printed layout changes, and add photos of new forms (a new type id)
+the same way. `A4ContractScannerConfig.documentTypes` (null = off) and `autoRotateRecognizedPages`
+control the feature; the shared scanner UI shows a checklist of the four documents (✓ captured, ×N
+duplicates), the recognised name after each capture and on the review screen.

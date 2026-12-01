@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.mylo.vision.a4.api.A4ContractScanner
 import com.mylo.vision.a4.api.A4ContractScannerConfig
 import com.mylo.vision.a4.api.A4ScannerEvent
+import com.mylo.vision.a4.classification.ContractDocumentTypes
 import com.mylo.vision.a4.model.A4DetectionResult
 import com.mylo.vision.a4.model.ContractScannerError
 import com.mylo.vision.a4.model.ContractScannerState
@@ -203,12 +204,23 @@ public fun A4CameraScreen(
     var cameraError by remember { mutableStateOf<ContractScannerError?>(null) }
     // A rejected capture must be readable: keep its reason on screen for a few seconds.
     var rejection by remember { mutableStateOf<ContractScannerError?>(null) }
+    // Which document the last capture was recognised as, shown briefly.
+    var capturedMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(scanner) {
         scanner.events.collect { e ->
             if (e is A4ScannerEvent.CaptureRejected) {
                 rejection = e.error
                 kotlinx.coroutines.delay(3000)
                 rejection = null
+            }
+        }
+    }
+    LaunchedEffect(scanner) {
+        scanner.events.collect { e ->
+            if (e is A4ScannerEvent.PageCaptured && scanner.config.documentTypes != null) {
+                capturedMessage = strings.captured(e.page.documentType)
+                kotlinx.coroutines.delay(2500)
+                capturedMessage = null
             }
         }
     }
@@ -256,7 +268,11 @@ public fun A4CameraScreen(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Scrim).navigationBarsPadding().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val message = (cameraError ?: rejection)?.let(strings::error) ?: strings.guidance(status)
+            scanner.config.documentTypes?.let { model ->
+                DocumentChecklist(model.typeIds, pages, strings)
+                Spacer(Modifier.height(10.dp))
+            }
+            val message = (cameraError ?: rejection)?.let(strings::error) ?: capturedMessage ?: strings.guidance(status)
             Text(message, color = Color.White, fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
@@ -281,6 +297,27 @@ public fun A4CameraScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = Accent),
                 ) { Text(strings.review) }
             }
+        }
+    }
+}
+
+/**
+ * One chip per expected document: filled once a page of that type was captured (×N when captured more
+ * than once, which usually means a duplicate).
+ */
+@Composable
+private fun DocumentChecklist(typeIds: List<String>, pages: List<ScannedPage>, strings: A4Strings, modifier: Modifier = Modifier) {
+    val order = ContractDocumentTypes.ALL.filter { it in typeIds } + typeIds.filter { it !in ContractDocumentTypes.ALL }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+        for (id in order) {
+            val count = pages.count { it.documentType == id }
+            val done = count > 0
+            val shape = RoundedCornerShape(50)
+            Text(
+                (if (done) "✓ " else "") + strings.documentShort(id) + if (count > 1) " ×${strings.number(count)}" else "",
+                color = if (done) Color.White else Color(0xCCFFFFFF), fontSize = 12.sp, fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
+                modifier = Modifier.clip(shape).background(if (done) (if (count > 1) Warn else Ok) else Color(0x26FFFFFF)).padding(horizontal = 10.dp, vertical = 4.dp),
+            )
         }
     }
 }
@@ -363,6 +400,9 @@ public fun A4ReviewScreen(
             Spacer(Modifier.weight(1f))
             Button(onClick = onFinish, enabled = pages.isNotEmpty() && !busy, colors = ButtonDefaults.buttonColors(containerColor = Ok)) { Text(strings.finish) }
         }
+        scanner.config.documentTypes?.let { model ->
+            DocumentChecklist(model.typeIds, pages, strings, Modifier.padding(horizontal = 12.dp))
+        }
         // Large preview of the selected page (decoded downsampled, off the main thread).
         Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
             if (selected == null) {
@@ -377,6 +417,11 @@ public fun A4ReviewScreen(
                     bmp?.let {
                         Image(it, contentDescription = strings.page(selectedIndex + 1), contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize().aspectRatio(selected.width.toFloat() / selected.height, matchHeightConstraintsFirst = true))
+                    }
+                    if (scanner.config.documentTypes != null && !selected.isUncropped) {
+                        val label = strings.documentName(selected.documentType) + if (selected.autoRotatedDegrees != 0) " · " + strings.autoRotated else ""
+                        Text(label, color = if (selected.documentType != null) Color.White else Warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp).background(Scrim, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp))
                     }
                     if (selected.isUncropped) Text(strings.notCropped, color = Warn, modifier = Modifier.align(Alignment.TopCenter).background(Scrim).padding(6.dp))
                     else if (!selected.quality.isAcceptable) Text(strings.quality(selected.quality.issues), color = Warn, modifier = Modifier.align(Alignment.TopCenter).background(Scrim).padding(6.dp))
@@ -402,7 +447,8 @@ public fun A4ReviewScreen(
                     Box(Modifier.size(72.dp, 90.dp).clip(RoundedCornerShape(4.dp)).border(if (i == selectedIndex) 3.dp else 1.dp, if (i == selectedIndex) Accent else Color.Gray, RoundedCornerShape(4.dp))) {
                         bmp?.let { Image(it, contentDescription = strings.page(i + 1), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
                     }
-                    Text(strings.number(i + 1), color = Color.White, fontSize = 12.sp)
+                    val caption = if (scanner.config.documentTypes != null && !p.isUncropped) "${strings.number(i + 1)} · ${strings.documentShort(p.documentType)}" else strings.number(i + 1)
+                    Text(caption, color = if (scanner.config.documentTypes != null && p.documentType == null && !p.isUncropped) Warn else Color.White, fontSize = 11.sp, maxLines = 1)
                 }
             }
             item {

@@ -144,14 +144,15 @@ private fun ContractResult(contract: ScannedContract, onNew: () -> Unit) {
             itemsIndexed(contract.pages) { i, p ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     decodeImageBitmap(p.thumbnail, 360)?.let { Image(it, "Page ${i + 1}", contentScale = ContentScale.Fit, modifier = Modifier.size(140.dp, 180.dp)) }
-                    Text("${i + 1}: ${p.width}x${p.height} ${p.outputMode.name.lowercase()}", color = Color.LightGray, fontSize = 11.sp)
+                    Text("${i + 1}: ${p.documentType ?: "unrecognised"}", color = Color.White, fontSize = 12.sp)
+                    Text("${p.width}x${p.height} ${p.outputMode.name.lowercase()}", color = Color.LightGray, fontSize = 11.sp)
                 }
             }
         }
         contract.pages.forEachIndexed { i, p ->
             val q = p.quality
-            Text("Page ${i + 1}: q %.2f (sharp %.2f bright %.2f contrast %.2f glare %.2f shadow %.2f) text=${p.textLines}%s".format(
-                q.overallScore, q.sharpnessScore, q.brightnessScore, q.contrastScore, q.glareScore, q.shadowScore, if (p.isUncropped) " UNCROPPED" else "",
+            Text("Page ${i + 1}: q %.2f (sharp %.2f bright %.2f contrast %.2f glare %.2f shadow %.2f) type=${p.documentType ?: "?"} (%.2f${if (p.autoRotatedDegrees != 0) ", turned ${p.autoRotatedDegrees}°" else ""}) text=${p.textLines}%s".format(
+                q.overallScore, q.sharpnessScore, q.brightnessScore, q.contrastScore, q.glareScore, q.shadowScore, p.documentTypeScore, if (p.isUncropped) " UNCROPPED" else "",
             ), color = Color.White, fontSize = 12.sp)
         }
         Spacer(Modifier.height(16.dp))

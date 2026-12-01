@@ -14,7 +14,11 @@ import com.mylo.vision.model.Rect
  * @property id stable identifier; survives reordering. A retaken page gets a new id.
  * @property width/height pixel size of [image].
  * @property quality measured on the capture before enhancement.
- * @property textLines direction of text lines on the page (rotation suggestion; never applied automatically).
+ * @property textLines direction of text lines on the page.
+ * @property documentType recognised document (an id of the scanner's `DocumentTypeModel`, e.g.
+ *   `ContractDocumentTypes.KYC`), or null when the page matches no known layout or recognition is off.
+ * @property documentTypeScore correlation with the matched layout (0..1; diagnostics).
+ * @property autoRotatedDegrees clockwise rotation applied to make a recognised page upright (0 if none).
  */
 public class ScannedPage internal constructor(
     public val id: String,
@@ -36,6 +40,9 @@ public class ScannedPage internal constructor(
      * padding (real surroundings around the page, like the national-ID output); the whole image otherwise.
      */
     public val pageBounds: Rect = Rect(0f, 0f, width.toFloat(), height.toFloat()),
+    public val documentType: String? = null,
+    public val documentTypeScore: Float = 0f,
+    public val autoRotatedDegrees: Int = 0,
 ) {
     /** Encoded page ([format]), read from the page store. */
     public val image: ByteArray get() = store.get(imageKey)
@@ -47,9 +54,9 @@ public class ScannedPage internal constructor(
         id: String = this.id, width: Int = this.width, height: Int = this.height,
         orientation: PageOrientation = this.orientation, thumbnail: ByteArray = this.thumbnail,
         textLines: TextLineDirection = this.textLines, imageKey: String = this.imageKey, pageBounds: Rect = this.pageBounds,
-    ): ScannedPage = ScannedPage(id, width, height, orientation, quality, format, outputMode, thumbnail, textLines, isUncropped, imageKey, originalKey, store, pageBounds)
+    ): ScannedPage = ScannedPage(id, width, height, orientation, quality, format, outputMode, thumbnail, textLines, isUncropped, imageKey, originalKey, store, pageBounds, documentType, documentTypeScore, autoRotatedDegrees)
 
-    override fun toString(): String = "ScannedPage(id=$id, ${width}x$height, $orientation, $format, $outputMode)"
+    override fun toString(): String = "ScannedPage(id=$id, ${width}x$height, $orientation, $format, $outputMode, type=$documentType)"
 }
 
 /**
