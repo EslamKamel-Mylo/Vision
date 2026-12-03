@@ -347,7 +347,7 @@ public fun A4CameraScreen(
 }
 
 /** The contract scanner status in the ID scanner's overlay model (same colours, animations and haptics). */
-private fun overlayStatus(s: ContractScannerStatus, d: A4DetectionResult?, error: ContractScannerError?, pending: Int): ScannerStatus {
+internal fun overlayStatus(s: ContractScannerStatus, d: A4DetectionResult?, error: ContractScannerError?, pending: Int): ScannerStatus {
     val state = when (s.state) {
         ContractScannerState.INITIALIZING -> ScannerState.INITIALIZING
         ContractScannerState.SEARCHING -> ScannerState.SEARCHING

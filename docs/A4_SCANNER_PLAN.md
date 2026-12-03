@@ -367,3 +367,71 @@ photo); the iOS sample uses `Documents/contract-demo` on the Simulator, the Andr
 contract mode). Checked on the iPhone 17 Pro Simulator (English and Arabic) and the Android emulator. Note: the
 sample photos are ≈ 1400 px wide, so captured pages measure ≈ 1150 px and show "Low resolution" (floor 1200 px);
 an 8 MP phone capture puts the page at ≈ 2300 px.
+
+## Field photos of a second print run (2026-12-02)
+
+Five phone photos of a new, blank pack failed. Causes and changes:
+
+| Photo | Cause | Change |
+|---|---|---|
+| KYC, C1 (on a table) | Recognition: the new print fills the rounded panels with a grey halftone and the fields are blank; the training photos have white panels, handwriting, signatures and a blue stamp. Correct-type scores fell to 0.34–0.43 (accept ≥ 0.45) and KYC/C1 tied. Guided mode refuses unrecognised pages, so even the well-framed C1 failed. | Fingerprint v2: only fine print counts (ink relative to the brightest pixel within ≈ 3 mm, 12 px per cell), and stills use the **print layer** (brightest of R, G, B), which removes blue pen, signatures and stamps. Guided capture confirms the *expected* document with a smaller lead (`expectedMargin` 0.03); naming or blocking a *different* document still needs 0.10. |
+| KYC (table), PN (table) | Framing: a corner 0.3 % / 0.1 % inside the photo edge; the 1 % completeness margin never let them auto-capture. | `completenessMargin` 0.01 → 0 (corner anywhere inside the photo). |
+| C2 (table) | A corner 2 % outside the photo: really cut off. | None ("Part of the sheet is cut off" is right). |
+| KYC (held in the hand over a picture book) | Detection: no candidate for the sheet at all — white sheet on a pale, busy book, a stack of sheets underneath, thumb over the left edge. The only candidate is the grey panel inside the page, correctly rejected. | None yet: needs a different detector (segmentation) or the sheet placed on a plain, darker surface. |
+
+Results: old dataset unchanged (outlines 84/84, LOCO type + orientation 84/84, live/luma LOCO 84/84, guided 20/20
+held / 19/20 complete). New print (`FieldPhotosTest`, never trained on): 4/4 detectable sheets accepted as the
+expected document and turned upright (scores 0.51–0.62), every wrong expectation refused (12/12). Without the
+expected document the new KYC/C1 are still ambiguous (lead 0.07–0.08): free scanning names them less reliably
+than guided scanning. Photos of more packs of the new print would allow a second template per document.
+
+## Shaky captures (2026-12-02)
+
+Shaky pages were saved because nothing checked the still for blur. The live sharpness levels came from the ID
+scanner (BLURRY above a re-blur level of 0.40), which no page ever reaches, and automatic captures skipped the
+quality re-check on the still.
+
+- **Still check.** The still is measured on the page rectified to 800 px with its own levels
+  (`captureSharpBlurLevel` 0.14 and `captureBlurryBlurLevel` 0.20, so BLURRY above 0.17).
+  - All 88 real photos scored ≤ 0.153.
+  - `StillSharpnessCalibrationTest.captureCheck` ran the real cropper on the 84 dataset photos with synthetic
+    hand-shake. Share of shaken copies refused, by smear length as a share of the page's long side:
+
+    | Smear | Refused |
+    |---|---|
+    | 0.3 % | 42/84 |
+    | 0.45 % | 73/84 |
+    | 0.6 % | 80/84 |
+    | 0.8 % | 83/84 |
+
+    No unshaken photo was refused.
+  - A blurry automatic capture is not saved: `ContractScannerError.BlurryPhoto`, which shows "The photo was
+    blurry: hold the phone still". The page is then captured again once the phone is held still.
+  - Manual captures are kept and flagged.
+- **Live steadiness.**
+  - Per-frame corner movement must be ≤ 0.8 % of the frame diagonal (was 1.5 %).
+  - New `maxDrift`: the outline may wander at most 1.2 % from where it was when the hold began, so a slow drift
+    on a fast phone no longer counts as steady.
+  - The hold is 500 ms (was 400 ms).
+  - Cost: in the guided replay, 2 of 20 packs (was 1) do not auto-capture C1. Their bent sheet makes the outline
+    flicker by 1.5–2 % between frames, so those pages need the shutter.
+- The live preview keeps the lenient sharpness levels: a 640×480 frame cannot show blur that matters on the still.
+
+## Page size: up to 1 MB (2026-12-02)
+
+Pages were ≈ 250 KB. The new defaults keep more detail:
+
+| Setting | Before | Now |
+|---|---|---|
+| Android still capture (`A4CameraOptions`) | 8 MP (3264×2448) | 12 MP (4000×3000) |
+| Output long-side cap (`maxOutputLongSide`) | 2480 px (210 dpi) | 3508 px (300 dpi), never upscaled |
+| JPEG quality | 95 | 98 |
+| Size ceiling | none | `maxPageBytes` = 1 MB |
+
+A page over the ceiling is re-encoded from the same pixels at quality 95, 92, 88, 84, 80 and 75, then made
+10 % smaller per step at quality 85, until it fits (`PageSizeBudgetTest`).
+
+Cost: about 2× the pixels per page, so processing takes longer and uses more memory. Choose 8 MP and 2480 px
+for old phones.
+
+Phone results are not measured yet.

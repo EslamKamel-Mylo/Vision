@@ -1,0 +1,48 @@
+--- a/features/uploaddocs/presentation/src/commonMain/kotlin/com/uploaddocs/presentation/uploaddocs/component/DocumentCaptureContent.kt	2026-12-03 17:12:55
++++ b/features/uploaddocs/presentation/src/commonMain/kotlin/com/uploaddocs/presentation/uploaddocs/component/DocumentCaptureContent.kt	2026-12-03 17:12:56
+@@ -48,13 +48,8 @@
+ import com.common.presentation.document_preview_message
+ import com.common.presentation.document_preview_recapture_cta
+ import com.common.presentation.document_preview_send_cta
+-import com.common.presentation.ic_contract_frame
+ import com.common.presentation.ic_id_scan_close
+ import com.common.presentation.toTextStyle
+-import com.core.camera.CameraController
+-import com.core.camera.CameraView
+-import com.core.camera.CameraViewType
+-import com.core.camera.DocumentDetectionAspect
+ import com.mylo.design.components.buttons.ButtonType
+ import com.mylo.design.components.buttons.MyloButton
+ import com.mylo.designSystem
+@@ -71,9 +66,9 @@
+     trailsContent: String,
+     previewImage: ImageBitmap?,
+     isCaptureImages: Boolean,
+-    controller: CameraController,
+     isPortrait: Boolean,
+-    showDetectionOverlay: Boolean,
++    /** The live camera (fills the rounded box); report whether a document is in view. */
++    camera: @Composable (modifier: Modifier, onDocumentDetected: (Boolean) -> Unit) -> Unit,
+     onClose: () -> Unit,
+     onCapture: () -> Unit,
+     onRecapture: () -> Unit,
+@@ -153,18 +148,7 @@
+                             )
+                     )
+                 } else {
+-                    CameraView(
+-                        cameraViewType = CameraViewType.BACK,
+-                        controller = controller,
+-                        onDocumentDetected = { detected -> isDocumentInFrame = detected },
+-                        showDetectionOverlay = showDetectionOverlay,
+-                        detectionAspect = DocumentDetectionAspect.A4,
+-                        isPortrait = isPortrait,
+-                        detectedCropEnabled = true,
+-                        modifier = Modifier.matchParentSize(),
+-                        detectionOverlayPainter = painterResource(Res.drawable.ic_contract_frame),
+-                        detectionOverlayTint = designSystem.status.successDefault
+-                    )
++                    camera(Modifier.matchParentSize()) { detected -> isDocumentInFrame = detected }
+                 }
+             }
+ 

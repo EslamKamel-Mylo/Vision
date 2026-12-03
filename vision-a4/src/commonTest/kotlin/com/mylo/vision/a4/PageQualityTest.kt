@@ -63,6 +63,24 @@ class PageQualityTest {
 
     private fun round3(v: Float): Float = kotlin.math.round(v * 1000f) / 1000f
 
+    /** Horizontal motion blur of [length] px on the pixels with x ≥ [fromX] only (a smeared part of the page). */
+    private fun smearFrom(img: GrayImage, fromX: Int, length: Int): GrayImage = img.mapPixels { x, y, v ->
+        if (x < fromX) v else { var s = 0; for (k in 0 until length) s += img[(x + k - length / 2).coerceIn(0, img.width - 1), y]; s / length }
+    }
+
+    @Test fun partlySmearedPageIsBlurry() {
+        val base = clean()
+        // The right third of the page smeared by ≈ 1 % of its width (shake / focus during the exposure).
+        val third = (pageLeft + pageW * 2 / 3).toInt()
+        val partly = evaluate(smearFrom(base, third, 14))
+        val whole = PageQualityMetrics.measure(GrayImageWarp.rectify(smearFrom(base, third, 14), quad, 566, 800), evaluator.config, regions = true)
+        println("partly smeared: blur ${whole.blurLevel} regional ${whole.regionalBlurLevel} -> $partly")
+        assertTrue(PageQualityIssue.BLURRY in partly.issues, "partly smeared page not refused: $partly")
+        // The untouched page stays sharp.
+        val clean = evaluate(base)
+        assertFalse(PageQualityIssue.BLURRY in clean.issues)
+    }
+
     @Test fun cleanPageIsAcceptable() {
         val q = evaluate(clean())
         println("clean: $q")

@@ -13,11 +13,12 @@ public data class A4CameraOptions(
     val analysisWidth: Int = 1280,
     val analysisHeight: Int = 960,
     /**
-     * Still capture (4:3, closest lower). 8 MP puts a frame-filling A4 page at ≈ 2300 px (≈ 200 dpi):
-     * readable 8–10 pt text while keeping capture + decode fast on mid-range phones.
+     * Still capture (4:3, closest lower). 12 MP puts a frame-filling A4 page at ≈ 3000–3400 px
+     * (≈ 260–290 dpi), for pages of about 1 MB with fine print and signatures sharp. 3264×2448 (8 MP)
+     * is faster on old phones (≈ 2300 px, ≈ 200 dpi, pages ≈ 250 KB).
      */
-    val captureWidth: Int = 3264,
-    val captureHeight: Int = 2448,
+    val captureWidth: Int = 4000,
+    val captureHeight: Int = 3000,
     /**
      * **Testing/demo only.** When set, no camera is opened: these encoded photos are played as the live
      * feed (tap to show the next one) and used as captures. For simulators and emulators.

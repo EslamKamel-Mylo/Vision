@@ -24,23 +24,27 @@ public class DocumentTemplate(public val typeId: String, public val fingerprint:
  * A trained set of document layouts plus its acceptance thresholds.
  *
  * @property minScore correlation the best template must reach (below it the page is UNKNOWN).
- * @property minMargin how far the best type must be ahead of the best *other* type.
+ * @property minMargin how far the best type must be ahead of the best *other* type to name it
+ *   without context (and to call a page a *different* document than the one expected).
+ * @property expectedMargin the smaller lead that suffices when the best type is the document the user
+ *   was asked for (guided scanning): the expectation is evidence too. Never more than [minMargin].
  */
 public class DocumentTypeModel(
     public val templates: List<DocumentTemplate>,
     public val minScore: Float,
     public val minMargin: Float,
+    public val expectedMargin: Float = minMargin,
 ) {
     init {
         require(templates.isNotEmpty()) { "model has no templates" }
-        require(minScore in 0f..1f && minMargin in 0f..1f)
+        require(minScore in 0f..1f && minMargin in 0f..1f && expectedMargin in 0f..minMargin)
     }
 
     public val typeIds: List<String> get() = templates.map { it.typeId }.distinct()
 
     /** Same templates, other thresholds. */
-    public fun withThresholds(minScore: Float = this.minScore, minMargin: Float = this.minMargin): DocumentTypeModel =
-        DocumentTypeModel(templates, minScore, minMargin)
+    public fun withThresholds(minScore: Float = this.minScore, minMargin: Float = this.minMargin, expectedMargin: Float = this.expectedMargin.coerceAtMost(minMargin)): DocumentTypeModel =
+        DocumentTypeModel(templates, minScore, minMargin, expectedMargin)
 
     public companion object {
         /**
@@ -48,7 +52,7 @@ public class DocumentTypeModel(
          * templates separated by `;`.
          */
         @OptIn(ExperimentalEncodingApi::class)
-        public fun decode(encoded: String, minScore: Float, minMargin: Float): DocumentTypeModel {
+        public fun decode(encoded: String, minScore: Float, minMargin: Float, expectedMargin: Float = minMargin): DocumentTypeModel {
             val templates = encoded.split(';').filter { it.isNotBlank() }.map { entry ->
                 val (id, w, h, data) = entry.trim().split(':')
                 val bytes = Base64.decode(data)
@@ -56,7 +60,7 @@ public class DocumentTypeModel(
                 PageFingerprint.standardise(v)
                 DocumentTemplate(id, Fingerprint(w.toInt(), h.toInt(), v))
             }
-            return DocumentTypeModel(templates, minScore, minMargin)
+            return DocumentTypeModel(templates, minScore, minMargin, expectedMargin)
         }
 
         /** Inverse of [decode] (templates only). */
@@ -79,6 +83,8 @@ public class DocumentTypeModel(
  * @property score correlation with the best template (−1..1).
  * @property margin score minus the best score of any other type.
  * @property bestGuess best-scoring type even when rejected (diagnostics).
+ * @property likelyType [bestGuess] when it clears the model's score and its smaller [DocumentTypeModel.expectedMargin]:
+ *   good enough to confirm the document that was asked for, not to name one without that context.
  */
 public data class DocumentClassification(
     val typeId: String?,
@@ -87,8 +93,12 @@ public data class DocumentClassification(
     val margin: Float,
     val bestGuess: String,
     val runnerUp: String?,
+    val likelyType: String? = typeId,
 ) {
     val isRecognized: Boolean get() = typeId != null
+
+    /** The page is [expected]: named outright, or the likely type when that is what was asked for. */
+    public fun confirms(expected: String): Boolean = typeId == expected || (typeId == null && likelyType == expected)
 }
 
 /**
@@ -100,7 +110,7 @@ public class DocumentClassifier(public val model: DocumentTypeModel) {
     /** [page] is a tight, perspective-corrected page (no padding). */
     public fun classify(page: RgbImage): DocumentClassification {
         val small = shrink(page, 640)
-        val gray = small.toGray()
+        val gray = PageFingerprint.printLayer(small)
         if (small !== page) small.wipe()
         return classify(gray).also { gray.data.fill(0) }
     }
@@ -109,7 +119,7 @@ public class DocumentClassifier(public val model: DocumentTypeModel) {
 
     /**
      * Classifies the page outlined by [quadPx] (pixels, TL TR BR BL) directly on a live frame: the page
-     * is rectified to ≈ 440 px on its long side (enough for the 40 x 28 grid) and fingerprinted.
+     * is rectified to ≈ 560 px on its long side (enough for the 40 x 28 grid) and fingerprinted.
      */
     public fun classify(source: LumaSource, quadPx: Quad, warper: PerspectiveWarper = KotlinPerspectiveWarper): DocumentClassification {
         val c = quadPx.corners
@@ -138,10 +148,12 @@ public class DocumentClassifier(public val model: DocumentTypeModel) {
         val score = top.value.first
         val margin = score - (second?.value?.first ?: 0f)
         val accepted = score >= model.minScore && margin >= model.minMargin
+        val likely = score >= model.minScore && margin >= model.expectedMargin
         return DocumentClassification(
             typeId = if (accepted) top.key else null,
             rotationDegrees = top.value.second,
             score = score, margin = margin, bestGuess = top.key, runnerUp = second?.key,
+            likelyType = if (likely) top.key else null,
         )
     }
 
@@ -154,6 +166,6 @@ public class DocumentClassifier(public val model: DocumentTypeModel) {
 
     private companion object {
         val ROTATIONS = intArrayOf(0, 90, 180, 270)
-        const val LIVE_LONG_SIDE = 440
+        const val LIVE_LONG_SIDE = 560
     }
 }

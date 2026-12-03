@@ -31,8 +31,12 @@ public data class A4DetectionConfig(
     val maxOppositeEdgeAngle: Float = 30f,
     /** Minimum fraction of each side backed by image edges. */
     val minEdgeSupport: Float = 0.35f,
-    /** Corners must be at least this far (fraction of frame size) inside the border to be complete. */
-    val completenessMargin: Float = 0.01f,
+    /**
+     * Corners must be at least this far (fraction of frame size) inside the border to be complete.
+     * 0 = anywhere inside the photo: field photos of whole sheets had a corner 0.1–0.3 % from the edge and
+     * never auto-captured with the former 1 %; a sheet really cut off has its corner outside the frame.
+     */
+    val completenessMargin: Float = 0f,
     /** Sub-pixel corner refinement on the full-resolution source. */
     val refineCorners: Boolean = true,
     /** Run a second, low-contrast edge pass when the first finds no page (white paper on light desks). */

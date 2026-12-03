@@ -32,9 +32,18 @@ public data class A4AutoCaptureConfig(
      * (8 frames used to mean 1–1.6 s at the 5–8 fps a phone analyses at).
      */
     val requireStableFrames: Int = 3,
-    val requireStableMs: Long = 400,
-    /** Max corner movement between consecutive frames, fraction of the frame diagonal (hand-held jitter). */
-    val stabilityThreshold: Float = 0.015f,
+    val requireStableMs: Long = 500,
+    /**
+     * Max corner movement between consecutive frames, fraction of the frame diagonal (hand-held jitter).
+     * 0.8 % ≈ 6 px on a 640×480 analysis frame: well above the detector's corner noise (1–2 px).
+     */
+    val stabilityThreshold: Float = 0.008f,
+    /**
+     * Max distance the corners may wander from where they were when the steady hold began, fraction of
+     * the frame diagonal. Bounds slow drift that passes the per-frame check on a fast phone (at 30 fps,
+     * 0.5 % per frame is a 15 %/s sweep that blurs the still).
+     */
+    val maxDrift: Float = 0.012f,
     /** Max relative change of the page area between consecutive frames. */
     val maxAreaChange: Float = 0.04f,
     /** Frames without a page tolerated before dropping back to SEARCHING. */
@@ -54,7 +63,7 @@ public data class A4AutoCaptureConfig(
     init {
         require(requireStableFrames >= 1) { "requireStableFrames must be >= 1" }
         require(requireStableMs >= 0) { "requireStableMs must be >= 0" }
-        require(stabilityThreshold > 0f && maxAreaChange > 0f)
+        require(stabilityThreshold > 0f && maxAreaChange > 0f && maxDrift > 0f)
         require(samePageCorrelation in 0f..1f)
     }
 }
@@ -65,6 +74,7 @@ public data class A4AutoCaptureConfig(
  */
 public class PageStabilityTracker(private val config: A4AutoCaptureConfig) {
     private var last: Quad? = null
+    private var anchor: Quad? = null
     private var lastArea = 0f
     public var stableFrames: Int = 0
         private set
@@ -88,18 +98,21 @@ public class PageStabilityTracker(private val config: A4AutoCaptureConfig) {
         val stable = if (prev == null) false else {
             lastMovement = GeometryUtils.quadDistance(prev, quad) / diag
             val areaChange = abs(area - lastArea) / max(lastArea, 1f)
-            lastMovement <= config.stabilityThreshold && areaChange <= config.maxAreaChange
+            // The hold is measured from where the page was when it began (the previous frame for a new hold).
+            val from = if (stableFrames == 0) prev else anchor ?: prev
+            val drift = GeometryUtils.quadDistance(from, quad) / diag
+            lastMovement <= config.stabilityThreshold && areaChange <= config.maxAreaChange && drift <= config.maxDrift
         }
         lastArea = area
         // The steady period starts at the previous frame (the first of the steady pair).
-        if (stable && stableFrames == 0) stableSince = lastTime
+        if (stable && stableFrames == 0) { stableSince = lastTime; anchor = prev }
         stableFrames = if (stable) stableFrames + 1 else 0
         lastTime = now
         return stable
     }
 
     public fun reset() {
-        last = null; stableFrames = 0; lastMovement = 0f; stableSince = 0L
+        last = null; anchor = null; stableFrames = 0; lastMovement = 0f; stableSince = 0L
     }
 }
 

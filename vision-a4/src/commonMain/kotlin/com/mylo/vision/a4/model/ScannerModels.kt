@@ -71,6 +71,8 @@ public sealed class ContractScannerError(public val message: String, public val 
     public class CaptureFailed(reason: String) : ContractScannerError("Capture failed: $reason", true)
     public class ProcessingFailed(reason: String) : ContractScannerError("Page could not be processed: $reason", true)
     public class StorageFailed(reason: String) : ContractScannerError("Page storage failed: $reason", false)
+    /** The photo came out blurry (the phone moved while it was taken). Not saved; captured again when held still. */
+    public data object BlurryPhoto : ContractScannerError("The photo was blurry: hold the phone still", true)
     public data object MaxPagesReached : ContractScannerError("Maximum number of pages reached", false)
     public data object SessionClosed : ContractScannerError("Scanning session is closed", false)
     /**

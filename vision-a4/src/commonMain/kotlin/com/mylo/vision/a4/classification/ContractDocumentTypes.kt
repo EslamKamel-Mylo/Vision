@@ -12,8 +12,9 @@ package com.mylo.vision.a4.classification
  *
  * Trained by `ContractModelTrainer` (vision-a4 jvmTest) on 84 labelled photos of 20 consumers;
  * leave-one-consumer-out it recognised 84/84 types and 84/84 orientations. Correct pages scored
- * 0.57–0.96 (median 0.91), the closest other type was ≥ 0.17 behind; non-contract pages (a generic
- * letter, one half of a spread, a blank sheet) scored ≤ 0.25. The thresholds sit between the two.
+ * 0.56–0.95 (median 0.95), the closest other type was ≥ 0.15 behind; non-contract pages (a generic
+ * letter, one half of a spread, a blank sheet) scored ≤ 0.32. The thresholds sit between the two. A second
+ * print run (shaded panels, blank) scored 0.51–0.62 and is confirmed via [EXPECTED_MARGIN] in guided scanning.
  * Retrain (see the trainer's doc) when a form's printed layout changes.
  */
 public object ContractDocumentTypes {
@@ -27,8 +28,13 @@ public object ContractDocumentTypes {
 
     public const val MIN_SCORE: Float = 0.45f
     public const val MIN_MARGIN: Float = 0.10f
+    /**
+     * Lead that suffices to confirm the document the user was asked for. A second print run of the forms
+     * (shaded panels, blank fields) scored 0.50–0.62 with leads of 0.07–0.53 over the next type.
+     */
+    public const val EXPECTED_MARGIN: Float = 0.03f
 
     public val model: DocumentTypeModel by lazy {
-        DocumentTypeModel.decode(MyloContractModelData.TEMPLATES, MIN_SCORE, MIN_MARGIN)
+        DocumentTypeModel.decode(MyloContractModelData.TEMPLATES, MIN_SCORE, MIN_MARGIN, EXPECTED_MARGIN)
     }
 }

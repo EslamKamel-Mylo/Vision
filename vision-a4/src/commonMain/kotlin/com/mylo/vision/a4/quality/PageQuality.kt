@@ -36,9 +36,32 @@ public data class PageQualityConfig(
      * smaller rectified page cuts the per-frame cost ≈ 2.8× while holding still.
      */
     val liveMeasureLongSide: Int = 480,
-    /** Re-blur level at/below which sharpness = 1, and at/above which it = 0. */
+    /**
+     * Live frames: re-blur level at/below which sharpness = 1, and at/above which it = 0. Lenient on
+     * purpose: a 640×480 preview frame cannot show the blur that matters on the full-resolution still.
+     */
     val sharpBlurLevel: Float = 0.30f,
     val blurryBlurLevel: Float = 0.50f,
+    /**
+     * The still capture (measured on the page rectified to [measureLongSide]): sharpness = 1 at/below,
+     * 0 at/above; BLURRY above the midpoint with the default [minimumSharpness]. Calibrated on 88 real
+     * contract photos, which all scored ≤ 0.153, and on the same pages with synthetic hand-shake: a smear
+     * of 0.3 % of the page's long side (≈ 1 mm, 7 px at 2480 px) scored 0.15–0.21, 0.6 % scored 0.18–0.28.
+     * BLURRY above 0.17 refuses most 0.3 % and nearly all 0.6 % shakes and accepts every real photo.
+     */
+    val captureSharpBlurLevel: Float = 0.14f,
+    val captureBlurryBlurLevel: Float = 0.20f,
+    /**
+     * The still capture, part of the page: blur level of the blurriest spot (see
+     * [PageQualityMetrics.regionalBlurLevel]); sharpness = 1 at/below, 0 at/above (BLURRY above 0.23).
+     * Catches a page that is sharp overall but smeared in one part (hand shake during the exposure, a
+     * corner out of focus), which the whole-page level averages away. On 84 real contract photos (KYC,
+     * C1, C2, PN) the blurriest spot scored ≤ 0.221; field captures with a smeared part scored 0.27–0.40.
+     */
+    val captureRegionSharpBlurLevel: Float = 0.21f,
+    val captureRegionBlurryBlurLevel: Float = 0.25f,
+    /** A grid cell counts as print for the regional check when its 95th − 5th percentile luminance reaches this. */
+    val regionMinContrast: Int = 40,
     /** Comfortable range of the paper (background) luminance. */
     val minPaperLuma: Float = 100f,
     val maxPaperLuma: Float = 250f,
@@ -81,12 +104,13 @@ public data class PageQualityConfig(
     val minimumShadow: Float = 0.5f,
     val minimumCompleteness: Float = 1f,
     val minimumResolution: Float = 1f,
-    /** Corner margin for completeness (fraction of the frame size). */
-    val completenessMargin: Float = 0.01f,
+    /** Corner margin for completeness (fraction of the frame size); see `A4DetectionConfig.completenessMargin`. */
+    val completenessMargin: Float = 0f,
 ) {
     init {
         require(measureLongSide >= 200 && liveMeasureLongSide >= 200) { "measureLongSide too small" }
-        require(blurryBlurLevel > sharpBlurLevel) { "blurryBlurLevel must exceed sharpBlurLevel" }
+        require(blurryBlurLevel > sharpBlurLevel && captureBlurryBlurLevel > captureSharpBlurLevel &&
+            captureRegionBlurryBlurLevel > captureRegionSharpBlurLevel) { "blurry level must exceed sharp level" }
         require(maxPaperLuma > minPaperLuma && goodContrast > lowContrast) { "invalid luminance ranges" }
         require(maxGlareFraction > 0f && maxShadowFraction > 0f)
         require(minLivePageFraction in 0f..1f) { "minLivePageFraction must be in [0, 1]" }
@@ -103,6 +127,8 @@ public data class PageMeasurements(
     val inkLuma: Float,
     val glareFraction: Float,
     val shadowFraction: Float,
+    /** Blur level of the blurriest region of the page ([PageQualityMetrics.regionalBlurLevel]); 0 = not measured. */
+    val regionalBlurLevel: Float = 0f,
 )
 
 /** Independent page validators. Each works on a rectified grayscale page and returns a raw measurement. */
@@ -111,8 +137,44 @@ public object PageQualityMetrics {
     /** Focus / motion blur: re-blur metric (Crété-Roffet 2007), reused from the ID scanner's calibration. */
     public fun blurLevel(page: GrayImage): Float = QualityMetrics.reblurBlur(page, margin = 0.04f)
 
-    /** Paper level, ink level, glare and shadow fractions in one pass over a block grid. */
-    public fun measure(page: GrayImage, config: PageQualityConfig): PageMeasurements {
+    /**
+     * Blur of the blurriest spot of the page. The page is split into an 8×6 grid (6×8 portrait, cells
+     * ≈ 26 mm); cells without print (blank paper) are skipped. For every 2×2 block of cells the second
+     * blurriest print cell is kept, so one naturally soft cell (a large logo, a photo, handwriting) is not
+     * enough: a smeared spot spans at least two neighbouring cells. Returns the highest such level, 0 when
+     * no block holds two print cells.
+     */
+    public fun regionalBlurLevel(page: GrayImage, minContrast: Int = 40): Float {
+        val landscape = page.width > page.height
+        val cols = if (landscape) 8 else 6; val rows = if (landscape) 6 else 8
+        val tw = page.width / cols; val th = page.height / rows
+        if (tw < 32 || th < 32) return 0f
+        val levels = FloatArray(cols * rows) { -1f }
+        val cell = GrayImage(tw, th)
+        for (r in 0 until rows) for (c in 0 until cols) {
+            val x0 = page.width * c / cols; val y0 = page.height * r / rows
+            for (y in 0 until th) page.data.copyInto(cell.data, y * tw, (y0 + y) * page.width + x0, (y0 + y) * page.width + x0 + tw)
+            if (QualityMetrics.exposure(cell, 0.05f).contrast >= minContrast) levels[r * cols + c] = QualityMetrics.reblurBlur(cell, 0.05f)
+        }
+        cell.data.fill(0) // contract content
+        var worst = 0f
+        for (r in 0 until rows - 1) for (c in 0 until cols - 1) {
+            // Second highest of the block's print cells (−1 = no print).
+            var first = -1f; var second = -1f
+            for (i in intArrayOf(r * cols + c, r * cols + c + 1, (r + 1) * cols + c, (r + 1) * cols + c + 1)) {
+                val v = levels[i]
+                if (v > first) { second = first; first = v } else if (v > second) second = v
+            }
+            worst = max(worst, second)
+        }
+        return worst
+    }
+
+    /**
+     * Paper level, ink level, glare and shadow fractions in one pass over a block grid.
+     * @param regions also measure [regionalBlurLevel] (still captures; skipped on live frames).
+     */
+    public fun measure(page: GrayImage, config: PageQualityConfig, regions: Boolean = false): PageMeasurements {
         val w = page.width; val h = page.height
         val mx = (w * 0.03f).toInt(); val my = (h * 0.03f).toInt()
         val iw = w - 2 * mx; val ih = h - 2 * my
@@ -153,7 +215,8 @@ public object PageQualityMetrics {
             if (sat * 2 >= b * b && sum.toFloat() / (b * b) > paper + config.glareMinExcess) glareBlocks++
         }
         val glare = if (total == 0) 0f else glareBlocks.toFloat() / total
-        return PageMeasurements(blurLevel(page), paper, ink, glare, shadowFraction)
+        val regional = if (regions) regionalBlurLevel(page, config.regionMinContrast) else 0f
+        return PageMeasurements(blurLevel(page), paper, ink, glare, shadowFraction, regional)
     }
 
     private fun percentile(hist: IntArray, n: Int, p: Float): Int {
@@ -176,8 +239,9 @@ public class PageQualityEvaluator(
      *
      * @param quadPx page corners in [source] upright pixels (TL, TR, BR, BL in image space).
      * @param requiredLongSidePx page long side needed for resolutionScore = 1.
+     * @param still the source is a still capture (strict sharpness levels), not a live preview frame.
      */
-    public fun evaluate(source: LumaSource, quadPx: Quad, requiredLongSidePx: Int, measureLongSide: Int = config.measureLongSide): PageQuality {
+    public fun evaluate(source: LumaSource, quadPx: Quad, requiredLongSidePx: Int, measureLongSide: Int = config.measureLongSide, still: Boolean = true): PageQuality {
         val c = quadPx.corners
         val pageLong = (0 until 4).maxOf { c[it].distanceTo(c[(it + 1) % 4]) }
         // Measure at the page's real resolution at most: upsampling would fake blur.
@@ -186,17 +250,25 @@ public class PageQualityEvaluator(
         val portrait = PageCorners.orientation(quadPx, ambiguity = 0f) != PageOrientation.LANDSCAPE
         val page = warper.warpLuma(source, quadPx, if (portrait) short else long, if (portrait) long else short)
         val completeness = PageCorners.completeness(quadPx, source.uprightWidth, source.uprightHeight, config.completenessMargin)
-        val quality = evaluateRectified(page, completeness, pageLong, requiredLongSidePx)
+        val quality = evaluateRectified(page, completeness, pageLong, requiredLongSidePx, still)
         page.data.fill(0) // contract content
         return quality
     }
 
     /** Evaluates an already rectified page (e.g. the final crop, converted to gray). */
-    public fun evaluateRectified(page: GrayImage, completeness: Float, pageLongSidePx: Float, requiredLongSidePx: Int): PageQuality {
-        val m = PageQualityMetrics.measure(page, config)
+    public fun evaluateRectified(page: GrayImage, completeness: Float, pageLongSidePx: Float, requiredLongSidePx: Int, still: Boolean = true): PageQuality {
+        val m = PageQualityMetrics.measure(page, config, regions = still)
         val issues = LinkedHashSet<PageQualityIssue>()
 
-        val sharp = ((config.blurryBlurLevel - m.blurLevel) / (config.blurryBlurLevel - config.sharpBlurLevel)).coerceIn(0f, 1f)
+        val sharpLevel = if (still) config.captureSharpBlurLevel else config.sharpBlurLevel
+        val blurryLevel = if (still) config.captureBlurryBlurLevel else config.blurryBlurLevel
+        var sharp = ((blurryLevel - m.blurLevel) / (blurryLevel - sharpLevel)).coerceIn(0f, 1f)
+        if (still) {
+            // Part of the page smeared (shake during the exposure, an edge out of focus).
+            val region = ((config.captureRegionBlurryBlurLevel - m.regionalBlurLevel) /
+                (config.captureRegionBlurryBlurLevel - config.captureRegionSharpBlurLevel)).coerceIn(0f, 1f)
+            sharp = min(sharp, region)
+        }
         if (sharp < config.minimumSharpness) issues += PageQualityIssue.BLURRY
 
         val brightness = when {

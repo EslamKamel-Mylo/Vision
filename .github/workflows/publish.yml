@@ -37,5 +37,6 @@ jobs:
           :vision-camera:publishAllPublicationsToRemoteRepository
           :vision-ui:publishAllPublicationsToRemoteRepository
           :vision-a4:publishAllPublicationsToRemoteRepository
+          :vision-a4-ui:publishAllPublicationsToRemoteRepository
           :vision-documents:publishAllPublicationsToRemoteRepository
           :vision-nid-capture:publishAllPublicationsToRemoteRepository

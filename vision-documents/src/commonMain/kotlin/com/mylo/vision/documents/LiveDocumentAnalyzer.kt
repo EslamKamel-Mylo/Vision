@@ -122,6 +122,9 @@ public class LiveDocumentAnalyzer internal constructor(
             ScanHint.AVOID_GLARE -> DocumentHint.AVOID_GLARE
             ScanHint.AVOID_SHADOW -> DocumentHint.AVOID_SHADOW
             ScanHint.NEXT_PAGE -> DocumentHint.NEXT_PAGE
+            // Guided contract sequences only (not used here).
+            ScanHint.WRONG_DOCUMENT -> DocumentHint.POINT_AT_DOCUMENT
+            ScanHint.ALL_DOCUMENTS_CAPTURED -> DocumentHint.NONE
         }
         val ready = decision.state == ContractScannerState.READY_TO_CAPTURE || decision.state == ContractScannerState.CAPTURING
         if (r == null) return LiveDocumentState.nothing(kind, frame.uprightWidth, frame.uprightHeight, hint, ms(t0))

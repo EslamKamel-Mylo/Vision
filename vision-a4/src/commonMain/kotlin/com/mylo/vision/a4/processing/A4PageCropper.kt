@@ -127,6 +127,8 @@ public sealed class A4CropError {
     public data object PageIncomplete : A4CropError()
     /** The page covers too few pixels for readable text. */
     public data class LowResolution(val pageLongSidePx: Int, val requiredPx: Int) : A4CropError()
+    /** The still is blurry (hand shake or focus at the moment of capture); [quality] holds every score. */
+    public data class Blurry(val quality: PageQuality) : A4CropError()
     /** Blocking quality issues; [quality] holds every score. */
     public data class LowQuality(val quality: PageQuality) : A4CropError()
     /** The rectified output failed validation (blank or degenerate). */

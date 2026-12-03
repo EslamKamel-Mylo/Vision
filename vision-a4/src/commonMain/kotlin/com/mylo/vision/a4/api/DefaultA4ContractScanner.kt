@@ -68,7 +68,8 @@ public class DefaultA4ContractScanner(
         crop = config.crop,
         output = PageOutputConfig(
             format = config.outputFormat, quality = config.outputQuality, mode = config.outputMode,
-            maxLongSide = config.maxOutputLongSide, enhancement = config.enhancement, keepOriginalImage = config.keepOriginalImage,
+            maxLongSide = config.maxOutputLongSide, maxBytes = config.maxPageBytes,
+            enhancement = config.enhancement, keepOriginalImage = config.keepOriginalImage,
         ),
         manualFallbackToFullImage = config.manualCaptureFallbackToFullImage,
         recheckQualityOnCapture = config.recheckQualityOnCapture,
@@ -253,7 +254,7 @@ public class DefaultA4ContractScanner(
             previous?.join()
             val result = try {
                 withContext(workDispatcher) {
-                    try { processor.process(imageBytes, hint, manual) } finally { imageBytes.fill(0) }
+                    try { processor.process(imageBytes, hint, manual, expectedType = expected) } finally { imageBytes.fill(0) }
                 }
             } finally {
                 _pending.value -= 1
@@ -280,7 +281,9 @@ public class DefaultA4ContractScanner(
                 }
                 is PageProcessingResult.Failure -> {
                     expected?.let(::unclaim)
-                    backgroundFailure(ContractScannerError.ProcessingFailed(describe(result.error)), target)
+                    val error = if (result.error is A4CropError.Blurry) ContractScannerError.BlurryPhoto
+                        else ContractScannerError.ProcessingFailed(describe(result.error))
+                    backgroundFailure(error, target)
                 }
             }
         }
@@ -418,6 +421,7 @@ public class DefaultA4ContractScanner(
         A4CropError.PageIncomplete -> "page is not fully inside the photo"
         is A4CropError.LowResolution -> "page too small (${e.pageLongSidePx}px, need ${e.requiredPx}px): move closer"
         is A4CropError.LowQuality -> "quality issues ${e.quality.issues}"
+        is A4CropError.Blurry -> "the photo is blurry"
         is A4CropError.InvalidOutput -> e.reason
     }
 }

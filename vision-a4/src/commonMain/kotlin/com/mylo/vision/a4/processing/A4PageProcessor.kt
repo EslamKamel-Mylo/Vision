@@ -2,17 +2,20 @@ package com.mylo.vision.a4.processing
 
 import com.mylo.vision.a4.classification.DocumentClassification
 import com.mylo.vision.a4.classification.DocumentClassifier
+import com.mylo.vision.a4.classification.PageFingerprint
 import com.mylo.vision.a4.model.A4DetectionResult
 import com.mylo.vision.image.GrayImage
 import com.mylo.vision.a4.model.DocumentOutputMode
 import com.mylo.vision.a4.model.ImageFormat
 import com.mylo.vision.a4.model.PageOrientation
+import com.mylo.vision.a4.model.PageQualityIssue
 import com.mylo.vision.a4.model.TextLineDirection
 import com.mylo.vision.a4.quality.PageQualityEvaluator
 import com.mylo.vision.a4.session.NewPage
 import com.mylo.vision.cv.KotlinVisionBackend
 import com.mylo.vision.cv.VisionBackend
 import com.mylo.vision.image.ImageCodec
+import com.mylo.vision.image.ImageOps
 import com.mylo.vision.image.RgbImage
 import com.mylo.vision.image.platformImageCodec
 import com.mylo.vision.model.OutputFormat
@@ -21,11 +24,16 @@ import kotlin.time.TimeSource
 /** Output settings for processed pages. */
 public data class PageOutputConfig(
     val format: ImageFormat = ImageFormat.JPEG,
-    /** JPEG quality 1..100 (ignored for PNG). */
-    val quality: Int = 95,
+    /** JPEG quality 1..100 (ignored for PNG); lowered when needed to fit [maxBytes]. */
+    val quality: Int = 98,
     val mode: DocumentOutputMode = DocumentOutputMode.COLOR,
-    /** Long side cap of the output page; 2480 px ≈ A4 at 210 dpi (3508 = 300 dpi, ≈ 2× the pixels and time). */
-    val maxLongSide: Int = 2480,
+    /** Long side cap of the output page; 3508 px = A4 at 300 dpi (2480 = 210 dpi, ≈ ½ the pixels and time). Never upscaled. */
+    val maxLongSide: Int = 3508,
+    /**
+     * Size ceiling of the encoded page, bytes (JPEG only; null = none). Over it, the same in-memory pixels
+     * are re-encoded at lower qualities (95, 92, 88, 84, 80, 75), then 10 % smaller steps at 85, until it fits.
+     */
+    val maxBytes: Int? = 1024 * 1024,
     val enhancement: EnhancementSettings = EnhancementSettings(),
     /** Keep the camera's original capture bytes (stored with the page). */
     val keepOriginalImage: Boolean = false,
@@ -35,6 +43,7 @@ public data class PageOutputConfig(
     init {
         require(quality in 1..100) { "quality must be 1..100" }
         require(maxLongSide >= 256 && thumbnailLongSide in 64..1024)
+        require(maxBytes == null || maxBytes >= 50_000) { "maxBytes must be at least 50 KB" }
     }
 }
 
@@ -69,6 +78,12 @@ public class A4PageProcessor(
      * good pages. Problems found on the still are reported in the page's quality.
      */
     private val recheckQualityOnCapture: Boolean = false,
+    /**
+     * Refuse automatic captures whose still is blurry (hand shake or focus at the moment of capture). The
+     * live check cannot see this: a preview frame is too small to show blur that smears text on the still.
+     * The scanner then simply captures again once the page is held still. Manual captures are kept (flagged).
+     */
+    private val rejectBlurryCaptures: Boolean = true,
     /** Recognises the document type of cropped pages (null = off). */
     private val classifier: DocumentClassifier? = null,
     /** Rotate recognised pages upright. */
@@ -79,7 +94,11 @@ public class A4PageProcessor(
     private val cropper = A4PageCropper(crop.copy(maxOutputLongSide = output.maxLongSide.coerceAtLeast(crop.minOutputLongSide)), backend, codec)
     private val evaluator = PageQualityEvaluator(crop.detection.quality, backend.warper)
 
-    public fun process(captured: ByteArray, hint: A4DetectionResult?, manual: Boolean): PageProcessingResult {
+    /**
+     * @param expectedType the document the user was asked to scan (guided scanning): a page whose best
+     *   match is that document is accepted with the model's smaller expected-document margin.
+     */
+    public fun process(captured: ByteArray, hint: A4DetectionResult?, manual: Boolean, expectedType: String? = null): PageProcessingResult {
         val start = TimeSource.Monotonic.markNow()
         var lap = TimeSource.Monotonic.markNow()
         fun lapMs(): Double = (lap.elapsedNow().inWholeMicroseconds / 1000.0).also { lap = TimeSource.Monotonic.markNow() }
@@ -96,6 +115,10 @@ public class A4PageProcessor(
             var page: RgbImage; var orientation: PageOrientation; val quality: com.mylo.vision.a4.model.PageQuality; val uncropped: Boolean; var cropTimings: CropTimings? = null
             var bounds: com.mylo.vision.model.Rect? = null
             when {
+                result is A4CropResult.Success && !manual && rejectBlurryCaptures && PageQualityIssue.BLURRY in result.page.quality.issues -> {
+                    result.page.image.wipe()
+                    return PageProcessingResult.Failure(A4CropError.Blurry(result.page.quality))
+                }
                 result is A4CropResult.Success -> {
                     page = result.page.image; orientation = result.page.orientation; quality = result.page.quality
                     uncropped = false; cropTimings = result.page.timings; bounds = result.page.pageBounds
@@ -112,28 +135,36 @@ public class A4PageProcessor(
             }
             // Document type + upright rotation, measured on the page itself (padding excluded).
             val match = if (uncropped) null else classifier?.let { c -> classify(c, page, bounds) }
+            val documentType = match?.typeId ?: match?.likelyType?.takeIf { expectedType != null && match.confirms(expectedType) }
             var rotatedBy = 0
-            if (match?.typeId != null && autoRotateRecognized && match.rotationDegrees != 0) {
-                val upright = DocumentEnhancer.rotate(page, match.rotationDegrees)
-                bounds = bounds?.let { rotateRect(it, page.width, page.height, match.rotationDegrees) }
+            val turn = if (documentType != null) match?.rotationDegrees ?: 0 else 0
+            if (autoRotateRecognized && turn != 0) {
+                val upright = DocumentEnhancer.rotate(page, turn)
+                bounds = bounds?.let { rotateRect(it, page.width, page.height, turn) }
                 page.wipe()
                 page = upright
                 orientation = if (page.height >= page.width) PageOrientation.PORTRAIT else PageOrientation.LANDSCAPE
-                rotatedBy = match.rotationDegrees
+                rotatedBy = turn
             }
             val textLines = if (uncropped) TextLineDirection.UNKNOWN else DocumentEnhancer.textLineDirection(page)
             val enhanced = DocumentEnhancer.enhance(page, output.mode, output.enhancement)
             val enhanceMs = lapMs()
             val format = if (output.format == ImageFormat.PNG) OutputFormat.PNG else OutputFormat.JPEG
-            val bytes = codec.encode(enhanced, format, output.quality)
+            val encoded = encodeWithinBudget(enhanced, format)
+            val bytes = encoded.bytes
             val thumb = thumbnail(enhanced)
             val encodeMs = lapMs()
+            // Downscaled to fit the budget: page bounds follow the image.
+            if (encoded.width != enhanced.width) bounds = bounds?.let { b ->
+                val s = encoded.width.toFloat() / enhanced.width
+                com.mylo.vision.model.Rect(b.left * s, b.top * s, b.right * s, b.bottom * s)
+            }
             val newPage = NewPage(
-                image = bytes, width = enhanced.width, height = enhanced.height, orientation = orientation,
+                image = bytes, width = encoded.width, height = encoded.height, orientation = orientation,
                 quality = quality, format = output.format, outputMode = output.mode, thumbnail = thumb,
                 textLines = textLines, isUncropped = uncropped, original = if (output.keepOriginalImage) captured.copyOf() else null,
                 pageBounds = bounds,
-                documentType = match?.typeId, documentTypeScore = match?.score?.coerceAtLeast(0f) ?: 0f, autoRotatedDegrees = rotatedBy,
+                documentType = documentType, documentTypeScore = match?.score?.coerceAtLeast(0f) ?: 0f, autoRotatedDegrees = rotatedBy,
             )
             if (enhanced !== page) enhanced.wipe()
             page.wipe()
@@ -144,6 +175,45 @@ public class A4PageProcessor(
         }
     }
 
+    private class Encoded(val bytes: ByteArray, val width: Int, val height: Int)
+
+    /**
+     * Encodes at the configured quality; over [PageOutputConfig.maxBytes], re-encodes the same in-memory
+     * pixels at lower qualities, then 10 % smaller sizes. Rejected encodes are zeroed (contract content).
+     */
+    private fun encodeWithinBudget(image: RgbImage, format: OutputFormat): Encoded {
+        val first = codec.encode(image, format, output.quality)
+        val max = output.maxBytes
+        if (max == null || first.size <= max || format != OutputFormat.JPEG) return Encoded(first, image.width, image.height)
+        first.fill(0)
+        for (q in BUDGET_QUALITIES) {
+            if (q >= output.quality) continue
+            val b = codec.encode(image, OutputFormat.JPEG, q)
+            if (b.size <= max) return Encoded(b, image.width, image.height)
+            b.fill(0)
+        }
+        var img = image
+        try {
+            while (maxOf(img.width, img.height) > BUDGET_MIN_LONG_SIDE) {
+                val smaller = ImageOps.resize(img, (img.width * 0.9f).toInt(), (img.height * 0.9f).toInt())
+                if (img !== image) img.wipe()
+                img = smaller
+                val b = codec.encode(img, OutputFormat.JPEG, BUDGET_RESIZE_QUALITY)
+                if (b.size <= max) return Encoded(b, img.width, img.height)
+                b.fill(0)
+            }
+            return Encoded(codec.encode(img, OutputFormat.JPEG, BUDGET_RESIZE_QUALITY), img.width, img.height)
+        } finally {
+            if (img !== image) img.wipe()
+        }
+    }
+
+    private companion object {
+        val BUDGET_QUALITIES = intArrayOf(95, 92, 88, 84, 80, 75)
+        const val BUDGET_RESIZE_QUALITY = 85
+        const val BUDGET_MIN_LONG_SIDE = 1600
+    }
+
     /** Classifies the page inside [bounds] (the padded output's page rectangle) on a small copy. */
     private fun classify(c: DocumentClassifier, padded: RgbImage, bounds: com.mylo.vision.model.Rect?): DocumentClassification {
         val small = DocumentEnhancer.fit(padded, 720)
@@ -152,7 +222,7 @@ public class A4PageProcessor(
         val x0 = (b.left * s).toInt().coerceIn(0, small.width - 1); val y0 = (b.top * s).toInt().coerceIn(0, small.height - 1)
         val x1 = (b.right * s).toInt().coerceIn(x0 + 1, small.width); val y1 = (b.bottom * s).toInt().coerceIn(y0 + 1, small.height)
         val w = x1 - x0; val h = y1 - y0
-        val tight = GrayImage(w, h, ByteArray(w * h) { i -> RgbImage.luma(small.pixels[(y0 + i / w) * small.width + x0 + i % w]).toByte() })
+        val tight = PageFingerprint.printLayer(RgbImage(w, h, IntArray(w * h) { i -> small.pixels[(y0 + i / w) * small.width + x0 + i % w] }))
         if (small !== padded) small.wipe()
         return c.classify(tight).also { tight.data.fill(0) }
     }

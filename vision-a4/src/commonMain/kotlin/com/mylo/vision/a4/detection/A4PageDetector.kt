@@ -120,7 +120,7 @@ public class A4PageDetector(
                 maxOf(config.quality.minLivePageLongSidePx, (config.quality.minLivePageFraction * maxOf(fw, fh)).toInt())
             } else config.quality.minCapturePageLongSidePx
             val measure = if (kind == A4SourceKind.LIVE_FRAME) config.quality.liveMeasureLongSide else config.quality.measureLongSide
-            qualityEvaluator.evaluate(source, b.quadPx, required, measure)
+            qualityEvaluator.evaluate(source, b.quadPx, required, measure, still = kind == A4SourceKind.STILL)
         } else null
         val normalized = b.quadPx.scale(1f / fw, 1f / fh)
         val result = A4DetectionResult(

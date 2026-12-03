@@ -1,6 +1,7 @@
 package com.mylo.vision.a4.classification
 
 import com.mylo.vision.image.GrayImage
+import com.mylo.vision.image.RgbImage
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -47,18 +48,24 @@ public object PageFingerprint {
     public const val LONG: Int = 40
     public const val SHORT: Int = 28
 
-    /** Working pixels per cell side. */
-    private const val CELL = 8
+    /** Working pixels per cell side (≈ 0.9 mm per pixel on an A3 spread: text strokes stay resolved). */
+    private const val CELL = 12
     /** Border strip ignored on every side (fraction of the side): absorbs crop error and desk slivers. */
     private const val MARGIN = 0.015f
-    /** Background block = 2x2 cells. */
-    private const val BLOCK = 2 * CELL
+    /**
+     * Local background = brightest pixel within this radius (working pixels, ≈ 3 mm). Wider than a text
+     * stroke or a table line, narrower than a shaded panel: print counts as ink, a flat grey fill does not.
+     */
+    private const val BG_RADIUS = 3
     /** Ink below this relative darkness is paper texture / noise. */
     private const val INK_FLOOR = 0.12f
 
     /**
      * Fingerprint of a tightly cropped page in its own orientation (landscape grid for a landscape image).
-     * Any resolution works; ≥ 400 px on the long side is plenty.
+     * Any resolution works; ≥ 480 px on the long side is plenty.
+     *
+     * Only fine print is measured (text, lines, QR code), relative to the brightest surrounding pixel, so
+     * the same form printed with or without shaded panels, under uneven light, gives the same fingerprint.
      */
     public fun compute(page: GrayImage): Fingerprint {
         val landscape = page.width >= page.height
@@ -66,15 +73,13 @@ public object PageFingerprint {
         val gh = if (landscape) SHORT else LONG
         val ww = gw * CELL; val wh = gh * CELL
         val work = areaResize(page, ww, wh)
-        val bg = background(work, ww, wh)
+        val bg = localMax(work, ww, wh, BG_RADIUS)
         val cells = FloatArray(gw * gh)
-        val bw = (ww + BLOCK - 1) / BLOCK
         for (y in 0 until wh) {
-            val by = y / BLOCK
             for (x in 0 until ww) {
-                val b = bg[by * bw + x / BLOCK]
-                val v = work[y * ww + x]
-                var ink = (b - v) / max(b, 40f)
+                val i = y * ww + x
+                val b = bg[i]
+                var ink = (b - work[i]) / max(b, 40f)
                 if (ink < INK_FLOOR) ink = 0f
                 cells[(y / CELL) * gw + x / CELL] += min(ink, 1f)
             }
@@ -83,6 +88,40 @@ public object PageFingerprint {
         for (i in cells.indices) cells[i] = sqrt(cells[i] / n)
         standardise(cells)
         return Fingerprint(gw, gh, cells)
+    }
+
+    /** Separable max filter over a (2r+1)² window. */
+    private fun localMax(img: FloatArray, w: Int, h: Int, r: Int): FloatArray {
+        val tmp = FloatArray(w * h)
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                var m = 0f
+                for (k in max(0, x - r)..min(w - 1, x + r)) m = max(m, img[row + k])
+                tmp[row + x] = m
+            }
+        }
+        val out = FloatArray(w * h)
+        for (x in 0 until w) for (y in 0 until h) {
+            var m = 0f
+            for (k in max(0, y - r)..min(h - 1, y + r)) m = max(m, tmp[k * w + x])
+            out[y * w + x] = m
+        }
+        return out
+    }
+
+    /**
+     * The printed layer of a colour page: per pixel the brightest of R, G and B. Black/grey print stays
+     * dark in every channel, while blue/coloured pen, signatures and stamps are bright in one channel
+     * and largely disappear, so a filled-in, signed, stamped form matches the blank form it was printed as.
+     */
+    public fun printLayer(page: RgbImage): GrayImage {
+        val out = ByteArray(page.width * page.height)
+        for (i in out.indices) {
+            val p = page.pixels[i]
+            out[i] = max((p shr 16) and 0xFF, max((p shr 8) and 0xFF, p and 0xFF)).toByte()
+        }
+        return GrayImage(page.width, page.height, out)
     }
 
     /** Subtracts the mean and scales to unit length (all zeros when there is no structure). */
@@ -123,32 +162,6 @@ public object PageFingerprint {
                 val sum = integral[yb * iw + xb] - integral[ya * iw + xb] - integral[yb * iw + xa] + integral[ya * iw + xa]
                 out[y * ww + x] = sum.toFloat() / ((xb - xa) * (yb - ya))
             }
-        }
-        return out
-    }
-
-    /**
-     * Paper level per [BLOCK]: the 90th percentile of each block, then the max over its 3x3 neighbours
-     * so blocks fully covered by print (QR codes, stamps, dense text) borrow the surrounding paper.
-     */
-    private fun background(img: FloatArray, w: Int, h: Int): FloatArray {
-        val bw = (w + BLOCK - 1) / BLOCK; val bh = (h + BLOCK - 1) / BLOCK
-        val p90 = FloatArray(bw * bh)
-        val buf = FloatArray(BLOCK * BLOCK)
-        for (by in 0 until bh) for (bx in 0 until bw) {
-            var n = 0
-            for (y in by * BLOCK until min(h, (by + 1) * BLOCK)) for (x in bx * BLOCK until min(w, (bx + 1) * BLOCK)) buf[n++] = img[y * w + x]
-            buf.sort(0, n)
-            p90[by * bw + bx] = buf[((n - 1) * 0.9f).toInt()]
-        }
-        val out = FloatArray(bw * bh)
-        for (by in 0 until bh) for (bx in 0 until bw) {
-            var m = 0f
-            for (dy in -1..1) for (dx in -1..1) {
-                val yy = by + dy; val xx = bx + dx
-                if (yy in 0 until bh && xx in 0 until bw) m = max(m, p90[yy * bw + xx])
-            }
-            out[by * bw + bx] = m
         }
         return out
     }

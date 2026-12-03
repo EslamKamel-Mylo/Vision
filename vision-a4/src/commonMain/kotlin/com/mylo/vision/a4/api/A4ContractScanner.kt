@@ -34,7 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
  *     allowMultiplePages = true,
  *     maxPages = 100,
  *     outputFormat = ImageFormat.JPEG,
- *     outputQuality = 95,
+ *     outputQuality = 98,
  *     outputMode = DocumentOutputMode.COLOR,
  * )
  * ```
@@ -45,11 +45,19 @@ public data class A4ContractScannerConfig(
     val allowMultiplePages: Boolean = true,
     val maxPages: Int = 100,
     val outputFormat: ImageFormat = ImageFormat.JPEG,
-    /** JPEG quality 1..100. */
-    val outputQuality: Int = 95,
+    /** JPEG quality 1..100; lowered per page when needed to stay within [maxPageBytes]. */
+    val outputQuality: Int = 98,
     val outputMode: DocumentOutputMode = DocumentOutputMode.COLOR,
-    /** Long side cap of output pages (2480 px ≈ A4 at 210 dpi; 3508 = 300 dpi at ≈ 2× the processing time). */
-    val maxOutputLongSide: Int = 2480,
+    /**
+     * Long side cap of output pages: 3508 px = A4 at 300 dpi. Pages are never upscaled, so the camera's
+     * capture resolution decides how close they get (≈ 3000–3400 px from 12 MP). 2480 = 210 dpi, ≈ ½ the time.
+     */
+    val maxOutputLongSide: Int = 3508,
+    /**
+     * Size ceiling of one page image, bytes (JPEG only; null = none). A page over it is re-encoded at lower
+     * JPEG qualities, then slightly smaller, until it fits. 1 MB by default.
+     */
+    val maxPageBytes: Int? = 1024 * 1024,
     val keepOriginalImage: Boolean = false,
     /** Where page images are kept during the session (files recommended for long contracts). */
     val storage: PageStorage = PageStorage.Memory,
@@ -90,6 +98,7 @@ public data class A4ContractScannerConfig(
     init {
         require(maxPages in 1..1000) { "maxPages must be 1..1000" }
         require(outputQuality in 1..100) { "outputQuality must be 1..100" }
+        require(maxPageBytes == null || maxPageBytes >= 50_000) { "maxPageBytes must be at least 50 KB" }
         require(liveQualityEveryNthFrame >= 1)
         require(documentSequence == null || (documentTypes != null && documentSequence.all { it in documentTypes.typeIds })) {
             "documentSequence needs documentTypes that know every id in it"

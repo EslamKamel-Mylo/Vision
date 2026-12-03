@@ -48,7 +48,7 @@ Behaviour:
 Dependency (presentation module `features/nationalidcheck/presentation/build.gradle.kts`, `commonMain`):
 
 ```kotlin
-implementation("com.mylo.vision:vision-nid-capture:0.5.0")   // brings vision-ui, vision-camera, vision-core
+implementation("com.mylo.vision:vision-nid-capture:0.6.0")   // brings vision-ui, vision-camera, vision-core
 ```
 
 plus the GitHub Packages repository in `settings.gradle.kts` (see [Getting the dependency](#getting-the-dependency)).
@@ -57,6 +57,47 @@ Verified: a throwaway consumer with the workspace toolchain (Gradle 9.3.1, AGP 9
 Compose Multiplatform 1.9.0, `android.builtInKotlin=false`, `android.newDsl=false`, JVM 11) compiled the
 rewritten screen against `vision-nid-capture:0.2.1`: Android release AAR built and an
 `iosSimulatorArm64` static framework linked. Not yet run on a device.
+
+## Upload docs screen (KYC, C1, C2, PN): `vision-a4-ui` `ContractPageCameraView` (drop-in)
+
+`uploaddocs/.../type/CaptureDocs.kt` uses the contract scanner with **no change to its signature, events,
+state or ViewModel**, the same way the NID screen uses `vision-nid-capture`. `ContractPageCameraView`
+replaces the screen's `CameraView` + `controller.capturePhoto` pair only; the app keeps its chrome
+(`DocumentCaptureContent`: header, attempts, rounded camera box, shutter, preview with send / recapture,
+shutter sound).
+
+Changes in mylo-workspace (3 files; verified: `:features:uploaddocs:presentation` compiles for Android and iosSimulatorArm64 against the SDK):
+1. `type/CaptureDocs.kt` → replace with [mylo-workspace/CaptureDocs.kt](mylo-workspace/CaptureDocs.kt).
+2. `component/DocumentCaptureContent.kt` → [mylo-workspace/DocumentCaptureContent.diff](mylo-workspace/DocumentCaptureContent.diff):
+   its `controller: CameraController` + `showDetectionOverlay` parameters become a `camera` slot
+   (`@Composable (Modifier, onDocumentDetected) -> Unit`); one `CameraView(...)` call becomes `camera(...)`.
+3. `features/uploaddocs/presentation/build.gradle.kts` (`commonMain`):
+   `implementation("com.mylo.vision:vision-a4-ui:0.6.0")` (brings vision-a4, vision-ui, vision-core),
+   plus the GitHub Packages repository (see [Getting the dependency](#getting-the-dependency)).
+
+| Screen today | SDK |
+|---|---|
+| `state.currentContractPage` (KYC / Page1 / Page2 / PN / NationalId) | `document = KYC / C1 / C2 / PN` (`ContractDocumentTypes`); NationalId → `null` (any sheet, not checked) |
+| `state.isTestCardDetectionMode` | `showDetectionOverlay` (AR highlight on the sheet's real corners) |
+| `DocumentDetectionAspect.A4` bounding box | four real corners, completeness, quality, steadiness |
+| `onDocumentDetected(Boolean)` → "document not in frame" text | same callback, same text |
+| shutter → `StartCapture` → `capturePhoto` | shutter → `controller.capture()` → `onCaptureStarted` (sound + `StartCapture`) |
+| — | hands-free capture once the sheet is steady (also → `onCaptureStarted`) |
+| `CameraResult.Success(previewImage)` → preview → `CaptureContractPage(image)` | `onCaptured(capture)` → same preview with `capture.image`: **cropped to the sheet, perspective-corrected, enhanced** |
+| — | `onCaptureRejected(error)` → `CancelContractPageCapture` (re-enables the shutter; scanning goes on) |
+
+Behaviour:
+- **Right document per step:** the page in view is recognised live. The KYC step does not auto-capture
+  the contract or the PN (the hint names the document in view: "This is the promissory note"); a shutter
+  photo of the wrong document is refused (`ContractScannerError.WrongDocument`).
+- **Blur:** an auto-capture whose photo is blurry, even in one part of the sheet (hand shake, a corner out
+  of focus), is dropped and taken again. A shutter capture is always kept (quality issues in `capture.quality`).
+- A shutter capture with no sheet outline keeps the whole photo (`capture.isCropped = false`).
+- Pages come out at 2048 px on the long side (`A4ContractScannerConfig(maxOutputLongSide = 2048)` in the
+  drop-in), the size `toPngByteArray()` caps uploads to, so the upload path is unchanged. `capture.bytes`
+  is the same page as JPEG (≤ 1 MB) if the upload ever moves to bytes.
+- Hints follow the app language (Arabic / English) and sit at the top of the camera box (`hintsPadding`).
+- Android needs the CAMERA permission before the screen shows (the app already does this); iOS asks on first use.
 
 ## What the app needs and what the SDK provides
 
@@ -108,8 +149,9 @@ The token needs `read:packages` and access to the `EslamKamel-Mylo/Vision` repos
 requires a token even for public packages). Then depend on what you need:
 
 ```kotlin
-implementation("com.mylo.vision:vision-nid-capture:0.5.0")  // drop-in NID screen with AR (brings vision-ui, vision-camera, vision-core)
-implementation("com.mylo.vision:vision-documents:0.5.0")    // facade for the other flows (brings vision-core, vision-a4)
+implementation("com.mylo.vision:vision-nid-capture:0.6.0")  // drop-in NID screen with AR (brings vision-ui, vision-camera, vision-core)
+implementation("com.mylo.vision:vision-documents:0.6.0")    // facade for the other flows (brings vision-core, vision-a4)
+implementation("com.mylo.vision:vision-a4-ui:0.6.0")       // drop-in contract page camera (brings vision-a4, vision-ui, vision-core)
 ```
 
 **Releasing a new version** (SDK repo): push a tag `vX.Y.Z` — the *Publish SDK to GitHub Packages*
@@ -172,7 +214,7 @@ upload use cases do not need to change.
 |---|---|---|---|
 | NID check front/back (`nationalidcheck/.../CaptureNationalID.kt`) | `NATIONAL_ID` | use `vision-nid-capture` (section above) | the existing base64 upload + server OCR |
 | Card linking/replacement NID (`cards/.../CaptureCardNidDocument.kt`) | `NATIONAL_ID` | same | `RunCardNidOcrUseCase` |
-| Upload docs: KYC, contract p1/p2, PN (`uploaddocs/.../CaptureDocs.kt`) | `A4_PAGE` | activation: `OutputSpec(PNG, maxBytes = 1_900_000)`; rescan: `OutputSpec(JPEG, maxBytes = 1_800 * 1024)`; `mode = DOCUMENT` for the most readable scans | `UploadDocsUseCase` / rescan upload |
+| Upload docs: KYC, contract p1/p2, PN (`uploaddocs/.../CaptureDocs.kt`) | A4 contract page | use `vision-a4-ui` `ContractPageCameraView` (section above) | `UploadDocsUseCase` / rescan upload, unchanged |
 | Card KYC pages incl. NID photocopy (`cards/.../CaptureCardKycPage.kt`) | `A4_PAGE` | `OutputSpec(JPEG, maxLongSide = 1754)` (150 dpi, like today) | `PdfExporter().exportImages(pages).bytes` → `UploadCardKycDocUseCase` |
 | Shipment receipt (`cards/.../CaptureShipmentReceipt.kt`) | `A4_PAGE` if the receipt is A4 | `manual = true` (a non-A4 receipt falls back to the full photo) | existing upload |
 

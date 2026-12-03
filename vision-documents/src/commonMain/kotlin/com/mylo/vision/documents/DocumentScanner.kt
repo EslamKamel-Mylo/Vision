@@ -172,6 +172,7 @@ public class DocumentScanner(
                     is A4CropError.LowResolution -> CaptureFailure.LOW_RESOLUTION to setOf(QualityProblem.LOW_RESOLUTION)
                     is A4CropError.LowQuality -> CaptureFailure.LOW_QUALITY to e.quality.issues.map { LiveDocumentAnalyzer.problem(it) }.toSet()
                     is A4CropError.InvalidOutput -> CaptureFailure.NO_DOCUMENT to emptySet()
+                    is A4CropError.Blurry -> CaptureFailure.LOW_QUALITY to setOf(QualityProblem.BLURRY)
                 }
                 if (o.manual && o.fallbackToFullImage && reason != CaptureFailure.DECODE_FAILED) fullImage(image, o, DocumentKind.A4_PAGE, t0)
                 else DocumentCaptureResult.Failure(reason, describe(r.error), DocumentSide.UNKNOWN, problems)
@@ -214,5 +215,6 @@ public class DocumentScanner(
         is A4CropError.LowResolution -> "Page too small (${e.pageLongSidePx}px, need ${e.requiredPx}px)"
         is A4CropError.LowQuality -> "Image quality too low: ${e.quality.issues}"
         is A4CropError.InvalidOutput -> e.reason
+        is A4CropError.Blurry -> "The photo is blurry"
     }
 }

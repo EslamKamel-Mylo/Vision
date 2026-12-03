@@ -88,6 +88,7 @@ internal class A4Strings(val language: ScannerLanguage) {
             is ContractScannerError.WrongDocument -> rejection.found.let { found ->
                 if (found != null) err(t("That was the ${documentNameLower(found)}", "هذا ${documentName(found)}"), t("It wasn't saved. Scan the ${documentNameLower(rejection.expected)} now.", "لم يتم حفظه. صوّر ${documentName(rejection.expected)} الآن."))
                 else err(t("This page isn't the ${documentNameLower(rejection.expected)}", "هذه الصفحة ليست ${documentName(rejection.expected)}"), t("It wasn't recognised and wasn't saved. ", "لم يتم التعرّف عليها ولم تُحفظ. ") + placement(rejection.expected)) }
+            ContractScannerError.BlurryPhoto -> warn(t("The photo was blurry", "الصورة غير واضحة"), t("Hold the phone still. It will be taken again.", "ثبّت الهاتف وسيُعاد التصوير تلقائيًا."))
             else -> err(t("Couldn't save the page", "تعذّر حفظ الصفحة"), error(rejection))
         }
         if (captured != null && status.state != ContractScannerState.CAPTURING) {
@@ -176,6 +177,7 @@ internal class A4Strings(val language: ScannerLanguage) {
             is ContractScannerError.CameraUnavailable -> "الكاميرا غير متاحة"
             is ContractScannerError.CaptureFailed -> "تعذّر التقاط الصورة"
             is ContractScannerError.ProcessingFailed -> "تعذّرت معالجة الصفحة"
+            ContractScannerError.BlurryPhoto -> "الصورة غير واضحة، ثبّت الهاتف"
             is ContractScannerError.StorageFailed -> "تعذّر حفظ الصفحة"
             ContractScannerError.MaxPagesReached -> "تم الوصول إلى الحد الأقصى لعدد الصفحات"
             ContractScannerError.SessionClosed -> "انتهت جلسة المسح"

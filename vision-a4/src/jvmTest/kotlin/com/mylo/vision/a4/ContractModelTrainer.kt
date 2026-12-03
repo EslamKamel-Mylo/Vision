@@ -47,6 +47,8 @@ class ContractModelTrainer {
         val debug = System.getProperty("a4.debug.dir")?.takeIf { it.isNotBlank() }?.let(::File)?.also { it.mkdirs() }
         val cropper = A4PageCropper(A4CropConfig(padding = 0f, rejectLowQuality = false, requireCompletePage = false))
         val samples = ArrayList<Sample>()
+        // Luminance-only fingerprints: what the live camera stream (Y plane, no colour) sees.
+        val lumaFp = HashMap<String, Fingerprint>()
         val typeRe = Regex("_(${types.joinToString("|")})_")
         val files = root.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("png", "jpg", "jpeg") }.sortedBy { it.path }.toList()
         for (f in files) {
@@ -54,7 +56,8 @@ class ContractModelTrainer {
             val img = load(f)
             val crop = cropper.crop(img) as? A4CropResult.Success ?: run { println("NO CROP ${f.name}"); continue }
             val small = DocumentEnhancer.fit(crop.page.image, 640)
-            val fp = PageFingerprint.compute(small.toGray())
+            val fp = PageFingerprint.compute(PageFingerprint.printLayer(small))
+            lumaFp[f.path] = PageFingerprint.compute(small.toGray())
             samples += Sample(f, type, f.parentFile.name, fp) { small }
         }
         println("samples: ${samples.size} " + types.associateWith { t -> samples.count { it.type == t } })
@@ -97,6 +100,17 @@ class ContractModelTrainer {
             }
         }
         println("LOCO type accuracy: $typeOk/${samples.size}, type+orientation: $rotOk/${samples.size}")
+        // Live frames are luminance only: the same leave-one-out check with luma fingerprints.
+        var liveOk = 0; var liveAccepted = 0; val liveScores = ArrayList<Float>()
+        for (g in groups) {
+            val clf = DocumentClassifier(DocumentTypeModel(buildTemplates(samples.filter { it.group != g }), ContractDocumentTypesThresholds.MIN_SCORE, ContractDocumentTypesThresholds.MIN_MARGIN))
+            for (s in samples.filter { it.group == g }) {
+                val c = clf.classify(lumaFp.getValue(s.file.path))
+                if (c.bestGuess == s.type) { liveOk++; liveScores += c.score }
+                if (c.typeId == s.type) liveAccepted++
+            }
+        }
+        println("LOCO live (luma input): best type $liveOk/${samples.size}, accepted $liveAccepted/${samples.size}, score min=${liveScores.minOrNull()} median=${liveScores.sorted().getOrNull(liveScores.size / 2)}")
         println("LOCO correct score min=${correctScores.minOrNull()} median=${correctScores.sorted().getOrNull(correctScores.size / 2)}; margin min=${margins.minOrNull()} median=${margins.sorted().getOrNull(margins.size / 2)}")
 
         // 3. Negatives: things that are not these forms must not match. Synthetic text page, blank, and
@@ -113,6 +127,25 @@ class ContractModelTrainer {
             negScores += "left half ${s.type} ${s.group}" to clf.classify(half).score
         }
         negScores.forEach { println("  NEG ${it.first}: ${"%.3f".format(it.second)}") }
+
+        // 3b. Held-out photos (e.g. a new print run), never used for training: `-Pa4.holdout.dir=<folder>`,
+        // labelled the same way (`_KYC_`, `_PN_`, `_C1_`, `_C2_` in the file name).
+        System.getProperty("a4.holdout.dir")?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isDirectory }?.let { hold ->
+            val accepted = DocumentClassifier(DocumentTypeModel(full.templates, ContractDocumentTypesThresholds.MIN_SCORE, ContractDocumentTypesThresholds.MIN_MARGIN))
+            for (f in hold.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("png", "jpg", "jpeg") }.sortedBy { it.path }) {
+                val type = typeRe.find(f.name)?.groupValues?.get(1)
+                val crop = cropper.crop(load(f)) as? A4CropResult.Success ?: run { println("  HOLDOUT ${f.name}: no page outline"); continue }
+                val small = DocumentEnhancer.fit(crop.page.image, 640)
+                val c = accepted.classify(PageFingerprint.compute(PageFingerprint.printLayer(small)))
+                val live = accepted.classify(PageFingerprint.compute(small.toGray()))
+                System.getProperty("a4.debug.dir")?.takeIf { it.isNotBlank() }?.let { d ->
+                    val fp = PageFingerprint.compute(PageFingerprint.printLayer(small)).rotated(c.rotationDegrees)
+                    File(d, "fp_holdout_${f.nameWithoutExtension}.txt").writeText("${fp.width} ${fp.height}\n" + fp.values.joinToString(" "))
+                    full.templates.forEach { t -> File(d, "fp_template_${t.typeId}.txt").writeText("${t.fingerprint.width} ${t.fingerprint.height}\n" + t.fingerprint.values.joinToString(" ")) }
+                }
+                println("  HOLDOUT ${f.name}: expected $type -> ${c.typeId} (best ${c.bestGuess}, score ${"%.3f".format(c.score)}, margin ${"%.3f".format(c.margin)}, rot ${c.rotationDegrees}); live/luma -> ${live.typeId} (${"%.3f".format(live.score)}, margin ${"%.3f".format(live.margin)})")
+            }
+        }
 
         // 4. Write the model.
         System.getProperty("a4.model.out")?.takeIf { it.isNotBlank() }?.let { out ->
@@ -175,4 +208,9 @@ class ContractModelTrainer {
     }
 
     private companion object { val ROT = listOf(0, 90, 180, 270) }
+
+    private object ContractDocumentTypesThresholds {
+        val MIN_SCORE = com.mylo.vision.a4.classification.ContractDocumentTypes.MIN_SCORE
+        val MIN_MARGIN = com.mylo.vision.a4.classification.ContractDocumentTypes.MIN_MARGIN
+    }
 }

@@ -49,6 +49,8 @@ tasks.withType<Test>().configureEach {
     systemProperty("a4.debug.dir", (findProperty("a4.debug.dir") as String?).orEmpty())
     // ContractModelTrainer writes the trained document-type model here (a generated Kotlin source file).
     systemProperty("a4.model.out", (findProperty("a4.model.out") as String?).orEmpty())
+    // ContractModelTrainer: labelled photos evaluated with the trained model but never trained on.
+    systemProperty("a4.holdout.dir", (findProperty("a4.holdout.dir") as String?).orEmpty())
     maxHeapSize = "2g"
     testLogging {
         events("failed", "skipped")

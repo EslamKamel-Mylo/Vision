@@ -9,11 +9,17 @@ plugins {
 
 // Dedicated A4 contract scanner UI + camera drivers. Shares the ID scanner's AR overlay and hint capsule
 // (:vision-ui ScannerOverlay) so both scanners look and behave the same; unused ID camera code is stripped
-// by R8 (Android) and Kotlin/Native dead-code elimination (iOS).
+// by R8 (Android) and Kotlin/Native dead-code elimination (iOS). Published to Maven
+// (ContractPageCameraView: the drop-in page camera for apps with their own capture screen).
+apply(from = rootProject.file("gradle/publishing.gradle.kts"))
+
 kotlin {
     explicitApi()
     jvmToolchain(17)
-    androidTarget { compilerOptions { jvmTarget.set(JvmTarget.JVM_11) } }
+    androidTarget {
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_11) }
+        publishLibraryVariants("release")
+    }
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "MyloContractScanner"
