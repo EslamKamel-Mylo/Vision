@@ -1,6 +1,8 @@
---- a/features/uploaddocs/presentation/src/commonMain/kotlin/com/uploaddocs/presentation/uploaddocs/component/DocumentCaptureContent.kt	2026-12-03 17:12:55
-+++ b/features/uploaddocs/presentation/src/commonMain/kotlin/com/uploaddocs/presentation/uploaddocs/component/DocumentCaptureContent.kt	2026-12-03 17:12:56
-@@ -48,13 +48,8 @@
+
+
+--- a/features/uploaddocs/presentation/src/commonMain/kotlin/com/uploaddocs/presentation/uploaddocs/component/DocumentCaptureContent.kt
++++ b/features/uploaddocs/presentation/src/commonMain/kotlin/com/uploaddocs/presentation/uploaddocs/component/DocumentCaptureContent.kt
+@@ -48,13 +48,8 @@ import com.common.presentation.document_not_in_frame
  import com.common.presentation.document_preview_message
  import com.common.presentation.document_preview_recapture_cta
  import com.common.presentation.document_preview_send_cta
@@ -14,7 +16,7 @@
  import com.mylo.design.components.buttons.ButtonType
  import com.mylo.design.components.buttons.MyloButton
  import com.mylo.designSystem
-@@ -71,9 +66,9 @@
+@@ -71,9 +66,9 @@ fun DocumentCaptureContent(
      trailsContent: String,
      previewImage: ImageBitmap?,
      isCaptureImages: Boolean,
@@ -26,7 +28,7 @@
      onClose: () -> Unit,
      onCapture: () -> Unit,
      onRecapture: () -> Unit,
-@@ -153,18 +148,7 @@
+@@ -153,18 +148,7 @@ fun DocumentCaptureContent(
                              )
                      )
                  } else {

@@ -156,7 +156,7 @@ implementation("com.mylo.vision:vision-a4-ui:0.6.0")       // drop-in contract p
 
 **Releasing a new version** (SDK repo): push a tag `vX.Y.Z` — the *Publish SDK to GitHub Packages*
 workflow builds on macOS (needed for the iOS artifacts) and publishes `vision-core`, `vision-camera`,
-`vision-ui`, `vision-a4`, `vision-documents` and `vision-nid-capture` as `X.Y.Z`. Running the workflow manually publishes the
+`vision-ui`, `vision-a4`, `vision-a4-ui`, `vision-documents` and `vision-nid-capture` as `X.Y.Z`. Running the workflow manually publishes the
 `vision.version` in `gradle.properties`. A version can be published only once.
 
 Local testing without publishing: `./gradlew publishToMavenLocal` and `mavenLocal()` in the app.
