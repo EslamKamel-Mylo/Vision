@@ -21,6 +21,8 @@ struct ContentView: View {
                 .tabItem { Label("Scan", systemImage: "viewfinder") }
             PhotosTab()
                 .tabItem { Label("Photos", systemImage: "photo.on.rectangle.angled") }
+            VerifyTab()
+                .tabItem { Label("Verify", systemImage: "checkmark.shield") }
         }
     }
 }

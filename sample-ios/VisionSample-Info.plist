@@ -5,5 +5,12 @@
 	<!-- Required by Compose Multiplatform (PlistSanityCheck); Xcode's generated Info.plist cannot emit it. -->
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<!-- Test app only: "Verify with Server" talks plain HTTP to a local clarivision-server
+	     (localhost from the Simulator, the Mac's Wi-Fi address from a device). -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>
