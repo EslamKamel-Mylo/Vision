@@ -6,6 +6,9 @@ import kotlinx.cinterop.usePinned
 import platform.Foundation.NSData
 import platform.posix.memcpy
 
+/** Swift: `ClariVisionVerifyClient_iosKt.createVerifyClient(baseUrl:)`, default [VerifyOptions] (Swift has no default arguments). */
+public fun createVerifyClient(baseUrl: String): ClariVisionVerifyClient = ClariVisionVerifyClient(baseUrl)
+
 /**
  * Swift entry point: `try await client.verify(frontJpeg: data, backJpeg: data) { status in ... }`.
  * [onStatus] may be called off the main thread.

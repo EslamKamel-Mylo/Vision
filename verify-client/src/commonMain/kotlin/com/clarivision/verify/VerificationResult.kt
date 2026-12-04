@@ -97,6 +97,9 @@ public class SideResult internal constructor(
     public val fields: Map<String, VerifiedField>,
     public val raw: JsonObject,
 ) {
+    /** [fields] in server order (Swift dictionaries do not keep it). */
+    public val fieldList: List<VerifiedField> get() = fields.values.toList()
+
     internal companion object {
         fun fromJson(json: JsonObject) = SideResult(
             detectedSide = json["side"].stringOrNull(),
