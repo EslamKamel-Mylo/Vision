@@ -94,13 +94,14 @@ internal fun NidCheckScreen(granted: Boolean, onRequestPermission: () -> Unit) {
     val activity = LocalContext.current as ComponentActivity
     val model = ViewModelProvider(activity)[NidCheckModel::class.java]
     val state by model.state.collectAsState()
+    val verify = rememberVerifyModel()
     if (!granted) {
         EmptyState(Glyph.CAMERA, "Camera access needed", "Allow the camera to test the NID check capture.") {
             PrimaryButton("Allow camera", onRequestPermission)
         }
         return
     }
-    BackHandler(enabled = state.step != NidStep.FRONT) { model.retake() }
+    BackHandler(enabled = state.step != NidStep.FRONT) { verify.reset(); model.retake() }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val isPortrait = maxHeight > maxWidth // same rule as mylo-workspace's App.kt
@@ -128,11 +129,11 @@ internal fun NidCheckScreen(granted: Boolean, onRequestPermission: () -> Unit) {
                     title = if (step == NidStep.FRONT) "Scan the front of the ID" else "Now scan the back",
                     state = state,
                     isPortrait = isPortrait,
-                    onClose = { model.retake() },
+                    onClose = { verify.reset(); model.retake() },
                     onShutter = { controller.capture() },
                     onAutoCapture = model::setAutoCapture,
                 )
-                NidStep.COMPLETED -> CompletedReview(state, isPortrait, onRetake = { model.retake() })
+                NidStep.COMPLETED -> CompletedReview(state, isPortrait, verify, onRetake = { verify.reset(); model.retake() })
             }
         }
     }
@@ -206,9 +207,9 @@ private fun Thumb(image: ImageBitmap?, label: String) {
     }
 }
 
-/** What the app would upload: both cropped sides plus what the SDK reported about each. */
+/** What the app uploads: both cropped sides, what the SDK reported about each, and the server's verdict. */
 @Composable
-private fun CompletedReview(state: NidCheckState, isPortrait: Boolean, onRetake: () -> Unit) {
+private fun CompletedReview(state: NidCheckState, isPortrait: Boolean, verify: VerifyModel, onRetake: () -> Unit) {
     Column(
         Modifier.fillMaxSize().background(Color(0xFF1C1C1E)).windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
@@ -225,6 +226,8 @@ private fun CompletedReview(state: NidCheckState, isPortrait: Boolean, onRetake:
             }
             Spacer(Modifier.height(16.dp))
         }
+        VerifySection(verify, state.front?.bytes, state.back?.bytes, Modifier.widthIn(max = 520.dp))
+        Spacer(Modifier.height(24.dp))
         PrimaryButton("Scan again", onRetake, Modifier.widthIn(max = 520.dp))
     }
 }

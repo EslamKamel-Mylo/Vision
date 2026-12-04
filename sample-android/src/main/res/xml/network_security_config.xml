@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test app only: a local clarivision-server speaks plain HTTP (emulator host 10.0.2.2, or the
+     development Mac's Wi-Fi address from a phone). Production apps must use HTTPS. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

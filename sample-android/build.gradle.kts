@@ -20,6 +20,10 @@ android {
         // FLAG_SECURE blocks screenshots/screen recording of ID screens. Off in the sample so results
         // can be recorded for demos; production apps should enable it (pass -Psecure.screens=true).
         buildConfigField("boolean", "SECURE_SCREENS", (findProperty("secure.screens") ?: "false").toString())
+        // ClariVision verification server for the NID check's "Verify with Server". 10.0.2.2 is the host
+        // machine from the emulator; on a phone pass the Mac's Wi-Fi address (-Pclarivision.server.url=...)
+        // or edit it on the completed screen.
+        buildConfigField("String", "VERIFY_BASE_URL", "\"${findProperty("clarivision.server.url") ?: "http://10.0.2.2:8000"}\"")
     }
     buildTypes {
         release {
@@ -42,6 +46,7 @@ dependencies {
     implementation(project(":vision-nid-capture"))
     implementation(project(":vision-a4-ui"))
     implementation(project(":vision-opencv"))
+    implementation(project(":verify-client"))
     implementation(libs.androidx.activity.compose)
     implementation(compose.material3)
     implementation(compose.foundation)
