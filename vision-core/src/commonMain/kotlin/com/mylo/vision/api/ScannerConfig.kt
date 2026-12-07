@@ -153,10 +153,10 @@ public data class OutputConfig(
     val keepOriginal: Boolean = false,
     /**
      * Margin added around the card in the output image, as a fraction of the card width on every
-     * side (0.04 = 4%). The margin shows the real surroundings from the photo (perspective-corrected
+     * side (0.08 = 8%). The margin shows the real surroundings from the photo (perspective-corrected
      * like the card); parts outside the photo are filled with [paddingColor]. 0 = tight crop.
      */
-    val padding: Float = 0.04f,
+    val padding: Float = 0.08f,
     /** ARGB fill for padding that falls outside the captured photo. Default opaque white. */
     val paddingColor: Int = -1,
     /**

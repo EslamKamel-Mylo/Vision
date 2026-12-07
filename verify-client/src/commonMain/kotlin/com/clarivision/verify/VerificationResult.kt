@@ -1,6 +1,7 @@
 package com.clarivision.verify
 
 import com.clarivision.verify.generated.model.SessionOut
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -8,32 +9,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** Where a verification session is. Unknown server values map to [UNKNOWN] instead of failing. */
-public enum class VerificationStatus(public val wire: String) {
-    AWAITING_IMAGES("awaiting_images"),
-    PROCESSING("processing"),
-    DONE("done"),
-    FAILED("failed"),
-    UNKNOWN("unknown");
-
-    /** The server will not change it any more. */
-    public val isFinal: Boolean get() = this == DONE || this == FAILED
-
-    public companion object {
-        public fun fromWire(value: String?): VerificationStatus = entries.firstOrNull { it.wire == value } ?: UNKNOWN
-    }
-}
-
-public enum class VerifySide(public val wire: String) { FRONT("front"), BACK("back") }
-
 /**
- * One verification session as the server returned it.
+ * The full verification, as the server returns it to the **company** (API key): see
+ * [ClariVisionCompanyClient.session]. Phones never get this; they get a [SessionState].
  *
  * [session] is the generated model (spec-typed core); [front] / [back] / [crossChecks] are read from
- * the raw JSON so OCR fields reach the app even before the spec (and so this client) is regenerated.
+ * the raw JSON so OCR fields reach the caller even before the spec (and so this client) is regenerated.
  */
 public class VerificationResult internal constructor(
     public val id: String,
@@ -42,9 +27,13 @@ public class VerificationResult internal constructor(
     public val session: SessionOut?,
     public val front: SideResult?,
     public val back: SideResult?,
-    /** `result.cross_checks` (front vs back consistency), as sent; null until the server adds it. */
-    public val crossChecks: JsonObject?,
+    /** `result.cross_checks` (front vs back consistency): a list of `{name, ok, message, details}`, as sent. */
+    public val crossChecks: JsonArray?,
     public val error: VerifyError?,
+    /** Counted against the company's balance (only `done` sessions are). */
+    public val charged: Boolean,
+    /** Processing runs used. */
+    public val attempts: Int,
     /** The whole response body. */
     public val raw: JsonObject,
 ) {
@@ -69,14 +58,17 @@ public class VerificationResult internal constructor(
                 session = session,
                 front = result?.get("front").objectOrNull()?.let(SideResult::fromJson),
                 back = result?.get("back").objectOrNull()?.let(SideResult::fromJson),
-                crossChecks = result?.get("cross_checks").objectOrNull(),
+                crossChecks = result?.get("cross_checks") as? JsonArray,
                 error = json["error"].objectOrNull()?.let {
                     VerifyError(
-                        code = it["code"].stringOrNull() ?: "unknown",
+                        code = it["error_code"].primitiveOrNull()?.intOrNull ?: 0,
                         message = it["message"].stringOrNull() ?: "",
-                        side = it["side"].stringOrNull()?.let { s -> VerifySide.entries.firstOrNull { e -> e.wire == s } },
+                        side = VerifySide.fromWire(it["side"].stringOrNull()),
+                        key = it["code"].stringOrNull(),
                     )
                 },
+                charged = json["charged"].booleanOrNull() ?: false,
+                attempts = json["attempts"].primitiveOrNull()?.intOrNull ?: 0,
                 raw = json,
             )
         }
@@ -146,9 +138,6 @@ public class VerifiedField internal constructor(
         }
     }
 }
-
-/** Why the server could not verify the card (status `failed`). */
-public data class VerifyError(val code: String, val message: String, val side: VerifySide?)
 
 private fun JsonElement?.objectOrNull(): JsonObject? = this as? JsonObject
 private fun JsonElement?.primitiveOrNull(): JsonPrimitive? = (this as? JsonPrimitive)?.takeUnless { it is JsonNull }

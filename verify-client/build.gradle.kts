@@ -11,8 +11,10 @@ plugins {
 }
 
 // Client for the ClariVision verification server (clarivision-server): Ktor + kotlinx.serialization.
-// The API and models are generated from openapi/clarivision-verify.json on every build (never edited by
-// hand, never committed); ClariVisionVerifyClient is the small hand-written facade apps call.
+// The models are generated from openapi/clarivision-verify.json on every build (never edited by hand, never
+// committed); ClariVisionVerifyClient (phone) and ClariVisionCompanyClient (backend/demo) are the small
+// hand-written facade. The facade makes its four calls with Ktor directly: the generated API classes can
+// set only one bearer token, and the server has two (API key, upload token).
 //
 //   ./gradlew :verify-client:refreshOpenApiSpec            # re-download the spec from a running server
 //   ./gradlew :verify-client:refreshOpenApiSpec -Pclarivision.server.url=http://host:8000
@@ -118,8 +120,9 @@ android {
     }
 }
 
-// Opt-in live test (LiveServerTest): -Pclarivision.live.url=http://localhost:8000
+// Opt-in live test (LiveServerTest): -Pclarivision.live.url=http://localhost:8000 -Pclarivision.live.key=cvk_...
 tasks.withType<Test>().configureEach {
     providers.gradleProperty("clarivision.live.url").orNull?.let { systemProperty("clarivision.live.url", it) }
+    providers.gradleProperty("clarivision.live.key").orNull?.let { systemProperty("clarivision.live.key", it) }
     testLogging { showStandardStreams = providers.gradleProperty("clarivision.live.url").isPresent }
 }

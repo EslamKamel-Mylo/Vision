@@ -78,6 +78,7 @@ import com.mylo.vision.model.ScannerStatus
 import com.mylo.vision.opencv.OpenCvVisionBackend
 import com.mylo.vision.ui.SimulatedScannerView
 import com.mylo.vision.ui.VisionScannerView
+import com.mylo.vision.sample.nid.NidCheckScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

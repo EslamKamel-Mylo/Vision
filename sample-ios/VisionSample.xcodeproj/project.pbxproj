@@ -13,6 +13,10 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		BABB471A0626F0384401D4FC /* VisionSample */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
 			path = VisionSample;
 			sourceTree = "<group>";
 		};
@@ -146,43 +150,6 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		EA001B5459E2A588C639ABDE /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				COPY_PHASE_STRIP = NO;
-				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				GCC_C_LANGUAGE_STANDARD = gnu17;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				SDKROOT = iphoneos;
-				DEBUG_INFORMATION_FORMAT = dwarf;
-				ENABLE_TESTABILITY = YES;
-				GCC_OPTIMIZATION_LEVEL = 0;
-				ONLY_ACTIVE_ARCH = YES;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-			};
-			name = Debug;
-		};
-		9C89DC4811374F5F8CCB909A /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				COPY_PHASE_STRIP = NO;
-				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				GCC_C_LANGUAGE_STANDARD = gnu17;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				SDKROOT = iphoneos;
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				SWIFT_COMPILATION_MODE = wholemodule;
-				VALIDATE_PRODUCT = YES;
-			};
-			name = Release;
-		};
 		17FF7F3147B16421CB3C9B55 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -195,8 +162,8 @@
 				FRAMEWORK_SEARCH_PATHS = "$(SRCROOT)/../sample-ios-framework/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "VisionSample-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Vision";
-				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan your national ID on this device. Images never leave the device unless you choose Verify with Server.";
+				INFOPLIST_KEY_CFBundleDisplayName = Vision;
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan your national ID on this device. Images never leave the device.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -219,6 +186,23 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
+		};
+		9C89DC4811374F5F8CCB909A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
 		};
 		B4B4059EB148A8B982BE9086 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -232,8 +216,8 @@
 				FRAMEWORK_SEARCH_PATHS = "$(SRCROOT)/../sample-ios-framework/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "VisionSample-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Vision";
-				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan your national ID on this device. Images never leave the device unless you choose Verify with Server.";
+				INFOPLIST_KEY_CFBundleDisplayName = Vision;
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan your national ID on this device. Images never leave the device.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -257,23 +241,43 @@
 			};
 			name = Release;
 		};
+		EA001B5459E2A588C639ABDE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		E9D229C1C74E4074B0BC56FD /* Build configuration list for PBXProject "VisionSample" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				EA001B5459E2A588C639ABDE /* Debug */,
-				9C89DC4811374F5F8CCB909A /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 		912A424B9720A42AA53A11F6 /* Build configuration list for PBXNativeTarget "VisionSample" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				17FF7F3147B16421CB3C9B55 /* Debug */,
 				B4B4059EB148A8B982BE9086 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E9D229C1C74E4074B0BC56FD /* Build configuration list for PBXProject "VisionSample" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EA001B5459E2A588C639ABDE /* Debug */,
+				9C89DC4811374F5F8CCB909A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

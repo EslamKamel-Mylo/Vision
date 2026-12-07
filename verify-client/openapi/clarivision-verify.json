@@ -1,658 +1,1374 @@
 {
-  "openapi": "3.1.0",
-  "info": {
-    "title": "ClariVision Verify",
-    "version": "0.3.0"
-  },
-  "paths": {
-    "/v1/sessions": {
-      "post": {
-        "tags": [
-          "sessions"
-        ],
-        "summary": "Create Session",
-        "description": "Start a verification. The app then uploads the front and back images to this session.",
-        "operationId": "create_session_v1_sessions_post",
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionOut"
-                }
-              }
-            }
-          }
-        }
-      }
+    "openapi": "3.1.0",
+    "info": {
+        "title": "ClariVision Verify",
+        "version": "0.6.0"
     },
-    "/v1/sessions/{session_id}": {
-      "get": {
-        "tags": [
-          "sessions"
-        ],
-        "summary": "Get Session",
-        "description": "Poll this after uploading: `processing` \u2192 `done` (see `result`) or `failed` (see `error`).",
-        "operationId": "get_session_v1_sessions__session_id__get",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Session Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionOut"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/sessions/{session_id}/images/{side}": {
-      "put": {
-        "tags": [
-          "sessions"
-        ],
-        "summary": "Upload Image",
-        "description": "Upload (or re-upload, after a retake) one side as multipart/form-data, field name `image`.\n\nFront and back may be uploaded at the same time. Once both are present, processing starts and\nthe status becomes `processing`.",
-        "operationId": "upload_image_v1_sessions__session_id__images__side__put",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Session Id"
-            }
-          },
-          {
-            "name": "side",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Side"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_upload_image_v1_sessions__session_id__images__side__put"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionOut"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/sessions/{session_id}/images/{side}/aligned": {
-      "get": {
-        "tags": [
-          "sessions"
-        ],
-        "summary": "Get Aligned Image",
-        "description": "The straightened card (1000x631 JPEG) the worker produced for this side.",
-        "operationId": "get_aligned_image_v1_sessions__session_id__images__side__aligned_get",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Session Id"
-            }
-          },
-          {
-            "name": "side",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Side"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "image/jpeg": {}
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/health": {
-      "get": {
-        "tags": [
-          "health"
-        ],
-        "summary": "Health",
-        "operationId": "health_health_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Health Health Get"
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  },
-  "components": {
-    "schemas": {
-      "AlignedOut": {
-        "properties": {
-          "method": {
-            "type": "string",
-            "title": "Method"
-          },
-          "corners": {
-            "anyOf": [
-              {
-                "items": {
-                  "items": {
-                    "type": "number"
-                  },
-                  "type": "array"
+    "paths": {
+        "/v1/sessions": {
+            "post": {
+                "tags": [
+                    "sessions"
+                ],
+                "summary": "Create Session",
+                "description": "Start a verification (company server, API key). Free: only a session that ends `done` is charged.\n\nRefused with 4002 (402) when a prepaid balance does not cover one more session on top of the open ones\n(pay-as-you-go companies are never refused for balance),\n4010 (429) at the open-session cap, 4009 (429) above the per-minute creation rate.",
+                "operationId": "create_session_v1_sessions_post",
+                "responses": {
+                    "201": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CreateSessionOut"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "402": {
+                        "description": "Payment Required",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
                 },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Corners"
-          },
-          "side": {
-            "type": "string",
-            "title": "Side",
-            "default": "unknown"
-          },
-          "confidence": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confidence"
-          },
-          "flipped": {
-            "type": "boolean",
-            "title": "Flipped",
-            "default": false
-          }
+                "security": [
+                    {
+                        "ApiKey": [
+                            
+                        ]
+                    }
+                ]
+            }
         },
-        "type": "object",
-        "required": [
-          "method"
-        ],
-        "title": "AlignedOut"
-      },
-      "Body_upload_image_v1_sessions__session_id__images__side__put": {
-        "properties": {
-          "image": {
-            "type": "string",
-            "format": "binary",
-            "contentMediaType": "application/octet-stream",
-            "title": "Image",
-            "description": "JPEG of one side of the ID card"
-          }
+        "/v1/sessions/{session_id}": {
+            "get": {
+                "tags": [
+                    "sessions"
+                ],
+                "summary": "Get Session",
+                "description": "The full verification (company server, API key): fields, cross-checks, error details.\n\n`front.url` / `back.url` are the uploaded photos, `result.<side>.aligned_url` the straightened cards.\nFetch them with the same API key.",
+                "operationId": "get_session_v1_sessions__session_id__get",
+                "security": [
+                    {
+                        "ApiKey": [
+                            
+                        ]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "session_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "title": "Session Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SessionOut"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         },
-        "type": "object",
-        "required": [
-          "image"
-        ],
-        "title": "Body_upload_image_v1_sessions__session_id__images__side__put"
-      },
-      "ErrorOut": {
-        "properties": {
-          "code": {
-            "type": "string",
-            "title": "Code"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          }
-        },
-        "type": "object",
-        "required": [
-          "code",
-          "message"
-        ],
-        "title": "ErrorOut"
-      },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
+        "/v1/sessions/{session_id}/images/{side}": {
+            "get": {
+                "tags": [
+                    "sessions"
+                ],
+                "summary": "Get Uploaded Image",
+                "description": "The photo of this side as the phone uploaded it (company server, API key).\n\nAfter `retake_required` the side to retake has no photo until the phone sends a new one.",
+                "operationId": "get_uploaded_image_v1_sessions__session_id__images__side__get",
+                "security": [
+                    {
+                        "ApiKey": [
+                            
+                        ]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "session_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "title": "Session Id"
+                        }
+                    },
+                    {
+                        "name": "side",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Side"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "image/jpeg": {
+                                
+                            }
+                        }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
             },
-            "type": "array",
-            "title": "Detail"
-          }
+            "put": {
+                "tags": [
+                    "sessions"
+                ],
+                "summary": "Upload Image",
+                "description": "Upload (or retake) one side as multipart/form-data, field `image` (phone, upload token).\n\nOnce both sides are there, processing starts (`processing`). With `wait`, the upload that completes the\npair answers when processing is finished: `done`, `retake_required` (upload `error_side` again) or\n`failed`. Otherwise poll `GET /v1/sessions/{id}/status`.",
+                "operationId": "upload_image_v1_sessions__session_id__images__side__put",
+                "security": [
+                    {
+                        "UploadToken": [
+                            
+                        ]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "session_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "title": "Session Id"
+                        }
+                    },
+                    {
+                        "name": "side",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Side"
+                        }
+                    },
+                    {
+                        "name": "wait",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "number",
+                            "minimum": 0,
+                            "description": "Seconds to wait for processing to finish before answering (capped at MAX_UPLOAD_WAIT_SECONDS, 10 by default). Processing usually takes about 1 s.",
+                            "default": 0,
+                            "title": "Wait"
+                        },
+                        "description": "Seconds to wait for processing to finish before answering (capped at MAX_UPLOAD_WAIT_SECONDS, 10 by default). Processing usually takes about 1 s."
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/Body_upload_image_v1_sessions__session_id__images__side__put"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SessionStatusOut"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Request Entity Too Large"
+                    },
+                    "415": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unsupported Media Type"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unprocessable Entity"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                }
+            }
         },
-        "type": "object",
-        "title": "HTTPValidationError"
-      },
-      "ImageOut": {
-        "properties": {
-          "uploaded": {
-            "type": "boolean",
-            "title": "Uploaded"
-          },
-          "bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bytes"
-          },
-          "width": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Width"
-          },
-          "height": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Height"
-          }
+        "/v1/sessions/{session_id}/images/{side}/aligned": {
+            "get": {
+                "tags": [
+                    "sessions"
+                ],
+                "summary": "Get Aligned Image",
+                "description": "The straightened card (1000x631 JPEG) the worker produced for this side (company server, API key).",
+                "operationId": "get_aligned_image_v1_sessions__session_id__images__side__aligned_get",
+                "security": [
+                    {
+                        "ApiKey": [
+                            
+                        ]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "session_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "title": "Session Id"
+                        }
+                    },
+                    {
+                        "name": "side",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Side"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "image/jpeg": {
+                                
+                            }
+                        }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         },
-        "type": "object",
-        "required": [
-          "uploaded"
-        ],
-        "title": "ImageOut"
-      },
-      "ResultOut": {
-        "properties": {
-          "front": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AlignedOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "back": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AlignedOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
+        "/v1/sessions/{session_id}/status": {
+            "get": {
+                "tags": [
+                    "sessions"
+                ],
+                "summary": "Get Status",
+                "description": "The status only (phone, upload token): no card data, ever. `wait` long-polls while `processing`.",
+                "operationId": "get_status_v1_sessions__session_id__status_get",
+                "security": [
+                    {
+                        "UploadToken": [
+                            
+                        ]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "session_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "title": "Session Id"
+                        }
+                    },
+                    {
+                        "name": "wait",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "number",
+                            "minimum": 0,
+                            "description": "Seconds to wait for processing to finish before answering (capped at MAX_UPLOAD_WAIT_SECONDS, 10 by default). Processing usually takes about 1 s.",
+                            "default": 0,
+                            "title": "Wait"
+                        },
+                        "description": "Seconds to wait for processing to finish before answering (capped at MAX_UPLOAD_WAIT_SECONDS, 10 by default). Processing usually takes about 1 s."
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SessionStatusOut"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         },
-        "type": "object",
-        "title": "ResultOut"
-      },
-      "SessionErrorOut": {
-        "properties": {
-          "code": {
-            "type": "string",
-            "title": "Code"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          },
-          "side": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Side"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
+        "/v1/account": {
+            "get": {
+                "tags": [
+                    "account"
+                ],
+                "summary": "Get Account",
+                "description": "Your billing type, balance (prepaid), usage this month and limits (company server, API key).",
+                "operationId": "get_account_v1_account_get",
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccountOut"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKey": [
+                            
+                        ]
+                    }
+                ]
+            }
         },
-        "type": "object",
-        "required": [
-          "code",
-          "message"
-        ],
-        "title": "SessionErrorOut"
-      },
-      "SessionOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "status": {
-            "$ref": "#/components/schemas/SessionStatus"
-          },
-          "front": {
-            "$ref": "#/components/schemas/ImageOut"
-          },
-          "back": {
-            "$ref": "#/components/schemas/ImageOut"
-          },
-          "result": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ResultOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SessionErrorOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          },
-          "processed_at": {
-            "anyOf": [
-              {
+        "/health": {
+            "get": {
+                "tags": [
+                    "health"
+                ],
+                "summary": "Health",
+                "operationId": "health_health_get",
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "title": "Response Health Health Get"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "AccountOut": {
+                "properties": {
+                    "company_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "title": "Company Id"
+                    },
+                    "name": {
+                        "type": "string",
+                        "title": "Name"
+                    },
+                    "billing_type": {
+                        "type": "string",
+                        "title": "Billing Type"
+                    },
+                    "balance": {
+                        "type": "integer",
+                        "title": "Balance"
+                    },
+                    "open_sessions": {
+                        "type": "integer",
+                        "title": "Open Sessions"
+                    },
+                    "available": {
+                        "type": "integer",
+                        "title": "Available"
+                    },
+                    "used_this_month": {
+                        "type": "integer",
+                        "title": "Used This Month"
+                    },
+                    "max_open_sessions": {
+                        "type": "integer",
+                        "title": "Max Open Sessions"
+                    },
+                    "sessions_per_minute": {
+                        "type": "integer",
+                        "title": "Sessions Per Minute"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "company_id",
+                    "name",
+                    "billing_type",
+                    "balance",
+                    "open_sessions",
+                    "available",
+                    "used_this_month",
+                    "max_open_sessions",
+                    "sessions_per_minute"
+                ],
+                "title": "AccountOut"
+            },
+            "AlignedOut": {
+                "properties": {
+                    "method": {
+                        "type": "string",
+                        "title": "Method"
+                    },
+                    "corners": {
+                        "anyOf": [
+                            {
+                                "items": {
+                                    "items": {
+                                        "type": "number"
+                                    },
+                                    "type": "array"
+                                },
+                                "type": "array"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Corners"
+                    },
+                    "side": {
+                        "type": "string",
+                        "title": "Side",
+                        "default": "unknown"
+                    },
+                    "confidence": {
+                        "anyOf": [
+                            {
+                                "type": "number"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Confidence"
+                    },
+                    "flipped": {
+                        "type": "boolean",
+                        "title": "Flipped",
+                        "default": false
+                    },
+                    "fields": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/FieldOut"
+                        },
+                        "type": "object",
+                        "title": "Fields",
+                        "default": {
+                            
+                        }
+                    },
+                    "aligned_url": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Aligned Url"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "method"
+                ],
+                "title": "AlignedOut"
+            },
+            "Body_upload_image_v1_sessions__session_id__images__side__put": {
+                "properties": {
+                    "image": {
+                        "type": "string",
+                        "format": "binary",
+                        "contentMediaType": "application/octet-stream",
+                        "title": "Image",
+                        "description": "JPEG of one side of the ID card"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "image"
+                ],
+                "title": "Body_upload_image_v1_sessions__session_id__images__side__put"
+            },
+            "CreateSessionOut": {
+                "properties": {
+                    "session_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "title": "Session Id"
+                    },
+                    "upload_token": {
+                        "type": "string",
+                        "title": "Upload Token"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/SessionStatus"
+                    },
+                    "expires_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "title": "Expires At"
+                    },
+                    "max_attempts": {
+                        "type": "integer",
+                        "title": "Max Attempts"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "session_id",
+                    "upload_token",
+                    "status",
+                    "expires_at",
+                    "max_attempts"
+                ],
+                "title": "CreateSessionOut",
+                "description": "Pass `session_id` and `upload_token` to the phone. Keep your API key on your server."
+            },
+            "CrossCheckOut": {
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "title": "Name"
+                    },
+                    "ok": {
+                        "anyOf": [
+                            {
+                                "type": "boolean"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Ok"
+                    },
+                    "message": {
+                        "type": "string",
+                        "title": "Message",
+                        "default": ""
+                    },
+                    "details": {
+                        "additionalProperties": true,
+                        "type": "object",
+                        "title": "Details",
+                        "default": {
+                            
+                        }
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "name",
+                    "ok"
+                ],
+                "title": "CrossCheckOut"
+            },
+            "ErrorDescriptionOut": {
+                "properties": {
+                    "code": {
+                        "type": "integer",
+                        "title": "Code"
+                    },
+                    "key": {
+                        "type": "string",
+                        "title": "Key"
+                    },
+                    "message": {
+                        "type": "string",
+                        "title": "Message"
+                    },
+                    "side": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Side"
+                    },
+                    "field": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Field"
+                    },
+                    "blocking": {
+                        "type": "boolean",
+                        "title": "Blocking"
+                    },
+                    "details": {
+                        "additionalProperties": true,
+                        "type": "object",
+                        "title": "Details",
+                        "default": {
+                            
+                        }
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "code",
+                    "key",
+                    "message",
+                    "blocking"
+                ],
+                "title": "ErrorDescriptionOut",
+                "description": "One problem found in the scan (ocr/fields/scan_errors.py). Company only: `details` may hold values."
+            },
+            "ErrorOut": {
+                "properties": {
+                    "code": {
+                        "type": "string",
+                        "title": "Code"
+                    },
+                    "error_code": {
+                        "type": "integer",
+                        "title": "Error Code"
+                    },
+                    "message": {
+                        "type": "string",
+                        "title": "Message"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "code",
+                    "error_code",
+                    "message"
+                ],
+                "title": "ErrorOut"
+            },
+            "ErrorResponse": {
+                "properties": {
+                    "detail": {
+                        "$ref": "#/components/schemas/ErrorOut"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "detail"
+                ],
+                "title": "ErrorResponse",
+                "description": "Body of every 4xx/5xx response."
+            },
+            "FieldOut": {
+                "properties": {
+                    "value": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Value"
+                    },
+                    "confidence": {
+                        "type": "number",
+                        "title": "Confidence"
+                    },
+                    "valid": {
+                        "anyOf": [
+                            {
+                                "type": "boolean"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Valid"
+                    },
+                    "details": {
+                        "additionalProperties": true,
+                        "type": "object",
+                        "title": "Details",
+                        "default": {
+                            
+                        }
+                    },
+                    "needs_review": {
+                        "type": "boolean",
+                        "title": "Needs Review"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "value",
+                    "confidence",
+                    "needs_review"
+                ],
+                "title": "FieldOut",
+                "description": "One OCR field (see ocr/field.py)."
+            },
+            "HTTPValidationError": {
+                "properties": {
+                    "detail": {
+                        "items": {
+                            "$ref": "#/components/schemas/ValidationError"
+                        },
+                        "type": "array",
+                        "title": "Detail"
+                    }
+                },
+                "type": "object",
+                "title": "HTTPValidationError"
+            },
+            "ImageOut": {
+                "properties": {
+                    "uploaded": {
+                        "type": "boolean",
+                        "title": "Uploaded"
+                    },
+                    "bytes": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Bytes"
+                    },
+                    "width": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Width"
+                    },
+                    "height": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Height"
+                    },
+                    "url": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Url"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "uploaded"
+                ],
+                "title": "ImageOut"
+            },
+            "ResultOut": {
+                "properties": {
+                    "front": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/AlignedOut"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "back": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/AlignedOut"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "cross_checks": {
+                        "items": {
+                            "$ref": "#/components/schemas/CrossCheckOut"
+                        },
+                        "type": "array",
+                        "title": "Cross Checks",
+                        "default": [
+                            
+                        ]
+                    }
+                },
+                "type": "object",
+                "title": "ResultOut"
+            },
+            "SessionErrorOut": {
+                "properties": {
+                    "code": {
+                        "type": "string",
+                        "title": "Code"
+                    },
+                    "error_code": {
+                        "type": "integer",
+                        "title": "Error Code"
+                    },
+                    "message": {
+                        "type": "string",
+                        "title": "Message"
+                    },
+                    "side": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/Side"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "descriptions": {
+                        "anyOf": [
+                            {
+                                "items": {
+                                    "$ref": "#/components/schemas/ErrorDescriptionOut"
+                                },
+                                "type": "array"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Descriptions"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "code",
+                    "error_code",
+                    "message"
+                ],
+                "title": "SessionErrorOut"
+            },
+            "SessionOut": {
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "title": "Id"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/SessionStatus"
+                    },
+                    "front": {
+                        "$ref": "#/components/schemas/ImageOut"
+                    },
+                    "back": {
+                        "$ref": "#/components/schemas/ImageOut"
+                    },
+                    "result": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/ResultOut"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "error": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/SessionErrorOut"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "attempts": {
+                        "type": "integer",
+                        "title": "Attempts",
+                        "default": 0
+                    },
+                    "expires_at": {
+                        "anyOf": [
+                            {
+                                "type": "string",
+                                "format": "date-time"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Expires At"
+                    },
+                    "charged": {
+                        "type": "boolean",
+                        "title": "Charged",
+                        "default": false
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "title": "Created At"
+                    },
+                    "updated_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "title": "Updated At"
+                    },
+                    "processed_at": {
+                        "anyOf": [
+                            {
+                                "type": "string",
+                                "format": "date-time"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Processed At"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "id",
+                    "status",
+                    "front",
+                    "back",
+                    "created_at",
+                    "updated_at"
+                ],
+                "title": "SessionOut",
+                "description": "The full verification, for the company's server (API key)."
+            },
+            "SessionStatus": {
                 "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Processed At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "status",
-          "front",
-          "back",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "SessionOut"
-      },
-      "SessionStatus": {
-        "type": "string",
-        "enum": [
-          "awaiting_images",
-          "processing",
-          "done",
-          "failed"
-        ],
-        "title": "SessionStatus"
-      },
-      "Side": {
-        "type": "string",
-        "enum": [
-          "front",
-          "back"
-        ],
-        "title": "Side"
-      },
-      "ValidationError": {
-        "properties": {
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
+                "enum": [
+                    "awaiting_images",
+                    "processing",
+                    "retake_required",
+                    "done",
+                    "failed",
+                    "expired"
+                ],
+                "title": "SessionStatus"
             },
-            "type": "array",
-            "title": "Location"
-          },
-          "msg": {
-            "type": "string",
-            "title": "Message"
-          },
-          "type": {
-            "type": "string",
-            "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
-          }
+            "SessionStatusOut": {
+                "properties": {
+                    "session_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "title": "Session Id"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/SessionStatus"
+                    },
+                    "front_uploaded": {
+                        "type": "boolean",
+                        "title": "Front Uploaded"
+                    },
+                    "back_uploaded": {
+                        "type": "boolean",
+                        "title": "Back Uploaded"
+                    },
+                    "attempts": {
+                        "type": "integer",
+                        "title": "Attempts"
+                    },
+                    "attempts_left": {
+                        "type": "integer",
+                        "title": "Attempts Left"
+                    },
+                    "expires_at": {
+                        "anyOf": [
+                            {
+                                "type": "string",
+                                "format": "date-time"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Expires At"
+                    },
+                    "error_code": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Error Code"
+                    },
+                    "error_message": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Error Message"
+                    },
+                    "error_side": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/Side"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "session_id",
+                    "status",
+                    "front_uploaded",
+                    "back_uploaded",
+                    "attempts",
+                    "attempts_left"
+                ],
+                "title": "SessionStatusOut",
+                "description": "What the phone sees. Never any card data: read that from your server with the API key."
+            },
+            "Side": {
+                "type": "string",
+                "enum": [
+                    "front",
+                    "back"
+                ],
+                "title": "Side"
+            },
+            "ValidationError": {
+                "properties": {
+                    "loc": {
+                        "items": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "integer"
+                                }
+                            ]
+                        },
+                        "type": "array",
+                        "title": "Location"
+                    },
+                    "msg": {
+                        "type": "string",
+                        "title": "Message"
+                    },
+                    "type": {
+                        "type": "string",
+                        "title": "Error Type"
+                    },
+                    "input": {
+                        "title": "Input"
+                    },
+                    "ctx": {
+                        "type": "object",
+                        "title": "Context"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "loc",
+                    "msg",
+                    "type"
+                ],
+                "title": "ValidationError"
+            }
         },
-        "type": "object",
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError"
-      }
+        "securitySchemes": {
+            "ApiKey": {
+                "type": "http",
+                "description": "Company secret key (cvk_...). Server to server only.",
+                "scheme": "bearer"
+            },
+            "UploadToken": {
+                "type": "http",
+                "description": "The session's upload token (cvu_...) from POST /v1/sessions. For the phone.",
+                "scheme": "bearer"
+            }
+        }
     }
-  }
 }

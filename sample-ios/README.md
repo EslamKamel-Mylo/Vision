@@ -26,11 +26,16 @@ xcodebuild -project sample-ios/VisionSample.xcodeproj -scheme VisionSample -sdk 
 |---|---|---|
 | **Live scan** | real iPhone/iPad (the Simulator has no camera) | camera preview, automatic detection and capture, optional debug corners, result |
 | **From photo** | Simulator and devices | pick any photo → side, quality scores, timings, perspective-corrected crop (with padding), ID number + birth date/gender/governorate |
-| **Verify** | Simulator (photos) and devices (camera) | capture front + back, upload both to a ClariVision server (`clarivision-server`), show its status, verdict and the fields it read per side |
+| **Verify** | Simulator (photos) and devices (camera) | guided NID check: front → back (camera stays open) → both go to a ClariVision server (`clarivision-server`) automatically → verdict, identity card (name, ID number, birth date/age/sex/governorate decoded from the number), checklist and every field read |
 
-**Verify** needs a running server: `make api` and `make worker` in `clarivision-server`. The Simulator
-reaches it at `http://localhost:8000` (the default); on a device, enter the Mac's Wi-Fi address in the
-Server row. Only this tab uploads anything, and only to the address shown.
+**Verify** needs a running server: `make api` and `make worker` in `clarivision-server`, and a demo
+company key, since the sample has no backend to create sessions: `make company NAME="Demo" CREDIT=100`
+there, then set `CLARIVISION_DEMO_API_KEY=cvk_…` in the Run scheme's environment (Edit Scheme → Run →
+Arguments). A real app gets the session id and upload token from its own backend and never holds a key. The default
+address is the development Mac's Wi-Fi address, `http://192.168.1.4:8000` (`SampleConfig.kt`); change
+it in the Server row (the Simulator can use `http://localhost:8000`). Only this tab uploads anything,
+and only to the address shown. The flow's code is in `VisionSample/Verify/` (model, report, screens,
+components).
 
 To test in the Simulator, add photos with `xcrun simctl addmedia booted <photo.jpg>` (or drag them onto
 the Simulator window) and pick them in the **From photo** tab.
@@ -46,8 +51,9 @@ the Simulator window) and pick them in the **From photo** tab.
 - Swift calls: `IosInteropKt.createTestScanner()`, `IosInteropKt.processPhoto(scanner:data:onResult:)`,
   `IosInteropKt.imageData(document:)`, `IosInteropKt.summary(result:)`, and
   `VisionScannerViewControllerKt.VisionScannerViewController(...)` for the live camera screen, and
-  `ClariVisionVerifyClient_iosKt.createVerifyClient(baseUrl:)` + `try await client.verify(frontJpeg:backJpeg:onStatus:)`
-  for server verification.
+  `ClariVisionVerifyClient_iosKt.createVerifyClient(baseUrl:)` + `try await client.verify(session:frontJpeg:backJpeg:onStatus:)`
+  (and `retake(session:side:jpegData:onStatus:)`) for server verification; `createCompanyClient(baseUrl:apiKey:)`
+  is the debug-only demo backend.
 - Info.plist allows plain HTTP to local-network servers only (`NSAllowsLocalNetworking`, test app).
 - Info.plist keys are generated from build settings (`NSCameraUsageDescription`, etc.).
 

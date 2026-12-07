@@ -10,15 +10,31 @@ import platform.posix.memcpy
 public fun createVerifyClient(baseUrl: String): ClariVisionVerifyClient = ClariVisionVerifyClient(baseUrl)
 
 /**
- * Swift entry point: `try await client.verify(frontJpeg: data, backJpeg: data) { status in ... }`.
+ * Swift: `ClariVisionVerifyClient_iosKt.createCompanyClient(baseUrl:apiKey:)`. Debug/demo stand-in for a
+ * backend only: never ship an API key in an app.
+ */
+public fun createCompanyClient(baseUrl: String, apiKey: String): ClariVisionCompanyClient = ClariVisionCompanyClient(baseUrl, apiKey)
+
+/**
+ * Swift entry point: `try await client.verify(session: s, frontJpeg: data, backJpeg: data) { status in ... }`.
  * [onStatus] may be called off the main thread.
  */
 @Throws(VerifyException::class, kotlin.coroutines.cancellation.CancellationException::class)
 public suspend fun ClariVisionVerifyClient.verify(
+    session: VerifySession,
     frontJpeg: NSData,
     backJpeg: NSData,
     onStatus: (VerificationStatus) -> Unit,
-): VerificationResult = verify(frontJpeg.toByteArray(), backJpeg.toByteArray(), onStatus)
+): SessionState = verify(session, frontJpeg.toByteArray(), backJpeg.toByteArray(), onStatus)
+
+/** Swift: `try await client.retake(session: s, side: .front, jpegData: data) { status in ... }`. */
+@Throws(VerifyException::class, kotlin.coroutines.cancellation.CancellationException::class)
+public suspend fun ClariVisionVerifyClient.retake(
+    session: VerifySession,
+    side: VerifySide,
+    jpegData: NSData,
+    onStatus: (VerificationStatus) -> Unit,
+): SessionState = retake(session, side, jpegData.toByteArray(), onStatus)
 
 @OptIn(ExperimentalForeignApi::class)
 internal fun NSData.toByteArray(): ByteArray {

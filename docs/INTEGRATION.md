@@ -45,7 +45,7 @@ val scanner = EgyptianIdScanner.create {
         jpegQuality = 92
         maxOutputWidth = 1280
         keepOriginal = false
-        padding = 0.04f                   // margin around the card (fraction of card width per side); 0 = tight crop
+        padding = 0.08f                   // margin around the card (fraction of card width per side); 0 = tight crop
         paddingColor = 0xFFFFFFFF.toInt() // fill where the margin falls outside the photo
     }
 }
@@ -56,7 +56,7 @@ Every field is also available on the immutable `ScannerConfig` data classes (`Eg
 ### Output image and padding
 
 `ProcessedDocument.image` is the perspective-corrected card plus a margin of `padding` × card width on
-every side (default 4%), so the card's edges and rounded corners are never clipped. The margin shows
+every side (default 8%), so the card's edges and rounded corners are never clipped. The margin shows
 the real surroundings from the photo; parts outside the photo are filled with `paddingColor`.
 `ProcessedDocument.cardBounds` gives the card's rectangle inside the image (pixels) if you need a tight
 crop.
