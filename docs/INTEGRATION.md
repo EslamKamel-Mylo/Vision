@@ -45,7 +45,7 @@ val scanner = EgyptianIdScanner.create {
         jpegQuality = 92
         maxOutputWidth = 1280
         keepOriginal = false
-        padding = 0.04f                   // margin around the card (fraction of card width per side); 0 = tight crop
+        padding = 0.08f                   // margin around the card (fraction of card width per side); 0 = tight crop
         paddingColor = 0xFFFFFFFF.toInt() // fill where the margin falls outside the photo
     }
 }

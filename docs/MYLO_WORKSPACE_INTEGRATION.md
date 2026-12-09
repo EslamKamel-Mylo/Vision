@@ -190,7 +190,7 @@ when (result) {
 ### Padding (like the ID output)
 
 Both document kinds return the document with a margin of real surroundings, perspective-corrected
-with it (ID: `ScannerConfig.output.padding`, default 4 % of the card width; A4: `A4CropConfig.padding`,
+with it (ID: `ScannerConfig.output.padding`, default 8 % of the card width; A4: `A4CropConfig.padding`,
 default 4 % of the page's short side; outside the photo the margin is white).
 `DocumentCaptureResult.Success.documentBounds` gives the document's rectangle inside `image` (in output
 pixels) for a tight crop or an outline. Set the padding to 0 for a tight crop.

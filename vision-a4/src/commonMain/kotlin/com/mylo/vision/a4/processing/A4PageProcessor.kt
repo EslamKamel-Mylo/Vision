@@ -31,7 +31,7 @@ public data class PageOutputConfig(
     val maxLongSide: Int = 3508,
     /**
      * Size ceiling of the encoded page, bytes (JPEG only; null = none). Over it, the same in-memory pixels
-     * are re-encoded at lower qualities (95, 92, 88, 84, 80, 75), then 10 % smaller steps at 85, until it fits.
+     * are encoded once at 88, then once at a size estimated from that length (quality 85), then 10 % smaller steps until it fits.
      */
     val maxBytes: Int? = 1024 * 1024,
     val enhancement: EnhancementSettings = EnhancementSettings(),
@@ -137,7 +137,21 @@ public class A4PageProcessor(
             val match = if (uncropped) null else classifier?.let { c -> classify(c, page, bounds) }
             val documentType = match?.typeId ?: match?.likelyType?.takeIf { expectedType != null && match.confirms(expectedType) }
             var rotatedBy = 0
-            val turn = if (documentType != null) match?.rotationDegrees ?: 0 else 0
+            // The turn comes from the best-matching template, so it is as good as the match itself: a page that
+            // clears the model's score but is too close to another type (two forms with one layout) is still
+            // turned upright, only its type is withheld.
+            var turn = when {
+                documentType != null -> match?.rotationDegrees ?: 0
+                match != null && classifier != null && match.score >= classifier.model.minScore -> match.rotationDegrees
+                else -> 0
+            }
+            // Not matched at all (poor print, a page of a form the model lacks): the lines still tell. Contract
+            // pages are landscape spreads, so text running sideways on a portrait capture gets a quarter turn
+            // (the template's own quarter turn when it has one, else clockwise) instead of being returned sideways.
+            if (turn == 0 && classifier != null && !uncropped && page.height > page.width &&
+                DocumentEnhancer.textLineDirection(page) == TextLineDirection.VERTICAL) {
+                turn = match?.rotationDegrees?.takeIf { it == 90 || it == 270 } ?: 90
+            }
             if (autoRotateRecognized && turn != 0) {
                 val upright = DocumentEnhancer.rotate(page, turn)
                 bounds = bounds?.let { rotateRect(it, page.width, page.height, turn) }
@@ -179,19 +193,26 @@ public class A4PageProcessor(
 
     /**
      * Encodes at the configured quality; over [PageOutputConfig.maxBytes], re-encodes the same in-memory
-     * pixels at lower qualities, then 10 % smaller sizes. Rejected encodes are zeroed (contract content).
+     * pixels at quality 88, then at a size estimated from that, then 10 % smaller steps. Rejected encodes are zeroed (contract content).
      */
     private fun encodeWithinBudget(image: RgbImage, format: OutputFormat): Encoded {
         val first = codec.encode(image, format, output.quality)
         val max = output.maxBytes
         if (max == null || first.size <= max || format != OutputFormat.JPEG) return Encoded(first, image.width, image.height)
         first.fill(0)
-        for (q in BUDGET_QUALITIES) {
-            if (q >= output.quality) continue
-            val b = codec.encode(image, OutputFormat.JPEG, q)
-            if (b.size <= max) return Encoded(b, image.width, image.height)
+        // Few encodes, not a walk down the qualities (each encode of a big page is the slowest step of the
+        // capture on a phone): one at a good quality; if that is still over, one resize sized from its length
+        // (JPEG size follows the pixel count closely), re-checked by the loop below.
+        val probe = codec.encode(image, OutputFormat.JPEG, BUDGET_PROBE_QUALITY)
+        if (probe.size <= max) return Encoded(probe, image.width, image.height)
+        val scale = kotlin.math.sqrt(max.toDouble() / probe.size * 0.93).coerceIn(0.3, 0.95)
+        probe.fill(0)
+        val sized = ImageOps.resize(image, (image.width * scale).toInt().coerceAtLeast(1), (image.height * scale).toInt().coerceAtLeast(1))
+        try {
+            val b = codec.encode(sized, OutputFormat.JPEG, BUDGET_RESIZE_QUALITY)
+            if (b.size <= max) return Encoded(b, sized.width, sized.height)
             b.fill(0)
-        }
+        } finally { sized.wipe() }
         var img = image
         try {
             while (maxOf(img.width, img.height) > BUDGET_MIN_LONG_SIDE) {
@@ -209,7 +230,7 @@ public class A4PageProcessor(
     }
 
     private companion object {
-        val BUDGET_QUALITIES = intArrayOf(95, 92, 88, 84, 80, 75)
+        const val BUDGET_PROBE_QUALITY = 88
         const val BUDGET_RESIZE_QUALITY = 85
         const val BUDGET_MIN_LONG_SIDE = 1600
     }

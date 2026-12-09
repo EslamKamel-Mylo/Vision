@@ -46,6 +46,7 @@ android {
 tasks.withType<Test>().configureEach {
     // Folder of real A4 photos (never committed). Files with "neg" in the name must be rejected.
     systemProperty("a4.dataset.dir", (findProperty("a4.dataset.dir") as String?) ?: System.getenv("A4_DATASET_DIR").orEmpty())
+    findProperty("a4.verbose")?.let { systemProperty("a4.verbose", it) }
     systemProperty("a4.debug.dir", (findProperty("a4.debug.dir") as String?).orEmpty())
     // ContractModelTrainer writes the trained document-type model here (a generated Kotlin source file).
     systemProperty("a4.model.out", (findProperty("a4.model.out") as String?).orEmpty())
