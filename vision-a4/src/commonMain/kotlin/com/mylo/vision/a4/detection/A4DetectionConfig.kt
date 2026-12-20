@@ -45,6 +45,11 @@ public data class A4DetectionConfig(
     val edgeParams: EdgeParams = EdgeParams(),
     val lowContrastEdgeParams: EdgeParams = EdgeParams(minHighThreshold = 20, highPercentile = 0.5f),
     /**
+     * Rebuild the whole sheet from one panel of a two-panel form when the sheet's own outline cannot be
+     * seen (white paper on a white desk). Only runs when nothing else passed [minimumConfidence].
+     */
+    val completeHalfPages: Boolean = true,
+    /**
      * Penalty for sides whose image edge keeps going past the quad's corners. A real page's sides
      * end at its corners; a quad built from the page's sides plus two text lines (or half a page,
      * which is A5 and also √2) does not. 0 disables, 1 can zero the confidence.

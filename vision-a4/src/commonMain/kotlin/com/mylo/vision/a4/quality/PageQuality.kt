@@ -151,9 +151,21 @@ public object PageQualityMetrics {
         if (tw < 32 || th < 32) return 0f
         val levels = FloatArray(cols * rows) { -1f }
         val cell = GrayImage(tw, th)
+        // The paper's luminance (80th percentile): a cell that is mostly darker than that is not paper (the edge
+        // of the crop caught the desk, a laptop, a hand) and its soft edges say nothing about the print's focus.
+        val hist = IntArray(256)
+        for (v in page.data) hist[v.toInt() and 0xFF]++
+        var acc = 0; var paperLuma = 255
+        for (i in 0..255) { acc += hist[i]; if (acc >= 0.8 * page.data.size) { paperLuma = i; break } }
+        val floor = (paperLuma * 0.6).toInt()
         for (r in 0 until rows) for (c in 0 until cols) {
             val x0 = page.width * c / cols; val y0 = page.height * r / rows
             for (y in 0 until th) page.data.copyInto(cell.data, y * tw, (y0 + y) * page.width + x0, (y0 + y) * page.width + x0 + tw)
+            // The outermost ring is where a crop that overshoots the page shows the desk or a laptop edge.
+            if (r == 0 || c == 0 || r == rows - 1 || c == cols - 1) continue
+            var onPaper = 0
+            for (v in cell.data) if ((v.toInt() and 0xFF) >= floor) onPaper++
+            if (onPaper < 0.6 * cell.data.size) continue
             if (QualityMetrics.exposure(cell, 0.05f).contrast >= minContrast) levels[r * cols + c] = QualityMetrics.reblurBlur(cell, 0.05f)
         }
         cell.data.fill(0) // contract content
