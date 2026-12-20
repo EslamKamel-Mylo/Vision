@@ -38,14 +38,14 @@ public object ImageEnhancer {
             var r = 0L; var g = 0L; var b = 0L; var c = 0
             for (i in 0 until n) {
                 val p = px[i]; val l = RgbImage.luma(p)
-                if (l < lo || l > hi) continue
+                if (l !in lo..hi) continue
                 r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; b += p and 0xFF; c++
             }
             if (c > 0 && r > 0 && g > 0 && b > 0) {
                 val avg = (r + g + b) / (3.0 * c)
-                gr = (avg / (r.toDouble() / c)).coerceIn(0.8, 1.25).toFloat()
-                gg = (avg / (g.toDouble() / c)).coerceIn(0.8, 1.25).toFloat()
-                gb = (avg / (b.toDouble() / c)).coerceIn(0.8, 1.25).toFloat()
+                gr = (avg / (r.toDouble() / c)).coerceIn(0.92, 1.08).toFloat()  // same for gg, gb
+                gg = (avg / (g.toDouble() / c)).coerceIn(0.92, 1.08).toFloat()
+                gb = (avg / (b.toDouble() / c)).coerceIn(0.92, 1.08).toFloat()
             }
         }
         var gain = 1f; var offset = 0f
@@ -54,7 +54,7 @@ public object ImageEnhancer {
             val lo = percentile(hist, n, clipPercent / 100f); val hi = percentile(hist, n, 1f - clipPercent / 100f)
             if (hi - lo >= 10) { gain = min(1.6f, 255f / (hi - lo)); offset = lo.toFloat() }
         }
-        val lr = IntArray(256) { ((it * gr - offset) * gain).toInt().coerceIn(0, 255) }
+        val lr = IntArray(256) { ((it * gr - offset) * gain + 0.5f).toInt().coerceIn(0, 255) }
         val lg = IntArray(256) { ((it * gg - offset) * gain).toInt().coerceIn(0, 255) }
         val lb = IntArray(256) { ((it * gb - offset) * gain).toInt().coerceIn(0, 255) }
         val out = IntArray(n)
@@ -75,7 +75,7 @@ public object ImageEnhancer {
         for (i in 0 until n) {
             val p = img.pixels[i]
             val l = RgbImage.luma(p)
-            if (l < lo || l > hi) continue
+            if (l !in lo..hi) continue
             r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; b += p and 0xFF; c++
         }
         if (c == 0) return img
